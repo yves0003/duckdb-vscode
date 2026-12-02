@@ -7,6 +7,7 @@ import type {
 import { ResultsTable } from './ResultsTable';
 import { Toggle } from './ui/Toggle';
 import { RefreshCw, ArrowLeft } from 'lucide-react';
+import { l10n } from './l10n';
 
 // Get VS Code API (exposed globally from index.tsx)
 function getVscodeApi() {
@@ -44,7 +45,7 @@ export function QueryPanel({ result, pageSize, maxCopyRows, editable = false, on
   // Single statement - render directly (always expanded, not collapsible)
   const stmt = result.statements[0];
   if (!stmt) {
-    return <div className="empty-state">No results</div>;
+    return <div className="empty-state">{l10n.t("No results")}</div>;
   }
 
   return (
@@ -53,7 +54,7 @@ export function QueryPanel({ result, pageSize, maxCopyRows, editable = false, on
         <div className="back-to-overview">
           <button className="btn btn-surface" onClick={onBackToOverview}>
             <ArrowLeft size={13} />
-            Back to Overview
+            {l10n.t("Back to Overview")}
           </button>
         </div>
       )}
@@ -187,13 +188,13 @@ function MultiStatementContainer({
               label="DDL/DML"
             />
           )}
-          <button className="btn btn-surface multi-results-btn" onClick={expandAll}>Expand All</button>
-          <button className="btn btn-surface multi-results-btn" onClick={collapseAll}>Collapse All</button>
+          <button className="btn btn-surface multi-results-btn" onClick={expandAll}>{l10n.t("Expand All")}</button>
+          <button className="btn btn-surface multi-results-btn" onClick={collapseAll}>{l10n.t("Collapse All")}</button>
           <button
             className={`refresh-btn ${isRefreshing ? 'refreshing' : ''}`}
             onClick={handleRefresh}
             disabled={isRefreshing}
-            title="Re-run all queries"
+            title={l10n.t("Re-run all queries")}
           >
             <RefreshCw size={13} />
           </button>

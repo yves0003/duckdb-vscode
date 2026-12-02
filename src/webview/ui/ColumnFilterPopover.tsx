@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { X } from 'lucide-react';
 import { IconButton } from './IconButton';
 import { ColumnFilter, FilterOperator, generateFilterId } from './FilterBar';
+import { l10n } from '../l10n';
 
 interface DistinctValue {
   value: string;
@@ -216,7 +217,7 @@ export function ColumnFilterPopover({
       <div className="panel-header column-filter-header">
         {columns && columns.length > 1 ? (
           <div className="column-filter-title-select">
-            <span className="column-filter-label">Filter:</span>
+            <span className="column-filter-label">{l10n.t("Filter:")}</span>
             <select 
               className="column-filter-column-select"
               value={column}
@@ -228,9 +229,9 @@ export function ColumnFilterPopover({
             </select>
           </div>
         ) : (
-          <span className="column-filter-title">Filter: {column}</span>
+          <span className="column-filter-title">{l10n.t("Filter: {0}", column)}</span>
         )}
-        <IconButton icon={<X size={14} />} tooltip="Close" onClick={onClose} />
+        <IconButton icon={<X size={14} />} tooltip={l10n.t("Close")} onClick={onClose} />
       </div>
       
       <div className="column-filter-body">
@@ -241,7 +242,7 @@ export function ColumnFilterPopover({
               <input
                 type="text"
                 className="input-base column-filter-search"
-                placeholder="Search values..."
+                placeholder={l10n.t("Search values...")}
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
@@ -252,19 +253,19 @@ export function ColumnFilterPopover({
                 className="btn btn-ghost column-filter-select-btn" 
                 onClick={handleSelectAll}
               >
-                All
+                {l10n.t("All")}
               </button>
               <button 
                 className="btn btn-ghost column-filter-select-btn" 
                 onClick={handleSelectNone}
               >
-                None
+                {l10n.t("None")}
               </button>
             </div>
             
             <div className="column-filter-values">
               {isLoading ? (
-                <div className="column-filter-loading">Loading...</div>
+                <div className="column-filter-loading">{l10n.t("Loading...")}</div>
               ) : filteredDistinctValues.length === 0 ? (
                 <div className="column-filter-empty">{searchTerm ? 'No matching values' : 'No values found'}</div>
               ) : (
@@ -291,7 +292,7 @@ export function ColumnFilterPopover({
         {/* Comparison operators */}
         <div className="column-filter-section">
           <div className="column-filter-section-title">
-            {showMultiSelect ? 'Or filter by' : 'Filter by'}
+            {showMultiSelect ? l10n.t('Or filter by') : l10n.t('Filter by')}
           </div>
           
           {/* Operator select */}
@@ -300,15 +301,15 @@ export function ColumnFilterPopover({
             value={operator}
             onChange={(e) => setOperator(e.target.value as FilterOperator)}
           >
-            <option value="eq">Equals</option>
-            <option value="neq">Not equals</option>
-            {!isDate && <option value="contains">Contains</option>}
-            {!isDate && <option value="starts_with">Starts with</option>}
-            {!isDate && <option value="ends_with">Ends with</option>}
-            {(isNumeric || isDate) && <option value="gt">Greater than</option>}
-            {(isNumeric || isDate) && <option value="gte">Greater or equal</option>}
-            {(isNumeric || isDate) && <option value="lt">Less than</option>}
-            {(isNumeric || isDate) && <option value="lte">Less or equal</option>}
+            <option value="eq">{l10n.t("Equals")}</option>
+            <option value="neq">{l10n.t("Not equals")}</option>
+            {!isDate && <option value="contains">{l10n.t("Contains")}</option>}
+            {!isDate && <option value="starts_with">{l10n.t("Starts with")}</option>}
+            {!isDate && <option value="ends_with">{l10n.t("Ends with")}</option>}
+            {(isNumeric || isDate) && <option value="gt">{l10n.t("Greater than")}</option>}
+            {(isNumeric || isDate) && <option value="gte">{l10n.t("Greater or equal")}</option>}
+            {(isNumeric || isDate) && <option value="lt">{l10n.t("Less than")}</option>}
+            {(isNumeric || isDate) && <option value="lte">{l10n.t("Less or equal")}</option>}
           </select>
           
           {/* Value input */}
@@ -316,7 +317,7 @@ export function ColumnFilterPopover({
             <input
               type={isNumeric ? 'number' : isDate ? 'date' : 'text'}
               className="input-base column-filter-input"
-              placeholder={isDate ? '' : 'Enter value...'}
+              placeholder={isDate ? '' : l10n.t("Enter value...")}
               value={textValue}
               onChange={(e) => setTextValue(e.target.value)}
             />
@@ -326,12 +327,12 @@ export function ColumnFilterPopover({
         {/* Range filter for numeric/date */}
         {(isNumeric || isDate) && (
           <div className="column-filter-section">
-            <div className="column-filter-section-title">Range</div>
+            <div className="column-filter-section-title">{l10n.t("Range")}</div>
             <div className="column-filter-range">
               <input
                 type={isNumeric ? 'number' : 'date'}
                 className="input-base column-filter-range-input"
-                placeholder="Min"
+                placeholder={l10n.t("Min")}
                 value={rangeMin}
                 onChange={(e) => setRangeMin(e.target.value)}
               />
@@ -339,7 +340,7 @@ export function ColumnFilterPopover({
               <input
                 type={isNumeric ? 'number' : 'date'}
                 className="input-base column-filter-range-input"
-                placeholder="Max"
+                placeholder={l10n.t("Max")}
                 value={rangeMax}
                 onChange={(e) => setRangeMax(e.target.value)}
               />
@@ -354,13 +355,13 @@ export function ColumnFilterPopover({
               className={`btn btn-ghost column-filter-quick-btn ${operator === 'is_null' ? 'active' : ''}`}
               onClick={() => setOperator(operator === 'is_null' ? 'eq' : 'is_null')}
             >
-              Is NULL
+              {l10n.t("Is NULL")}
             </button>
             <button
               className={`btn btn-ghost column-filter-quick-btn ${operator === 'is_not_null' ? 'active' : ''}`}
               onClick={() => setOperator(operator === 'is_not_null' ? 'eq' : 'is_not_null')}
             >
-              Not NULL
+              {l10n.t("Not NULL")}
             </button>
           </div>
         </div>
@@ -368,14 +369,14 @@ export function ColumnFilterPopover({
       
       <div className="column-filter-footer">
         <button className="btn btn-ghost column-filter-cancel-btn" onClick={onClose}>
-          Cancel
+          {l10n.t("Cancel")}
         </button>
         <button 
           className="btn btn-primary column-filter-apply-btn" 
           onClick={handleApply}
           disabled={!canApply}
         >
-          Apply
+          {l10n.t("Apply")}
         </button>
       </div>
     </div>

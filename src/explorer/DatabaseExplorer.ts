@@ -46,6 +46,15 @@ export interface ExplorerNode {
 /**
  * TreeDataProvider for the DuckDB Database Explorer
  */
+/** Display names for the column-stat rows built in getColumnStatNodes. */
+const STAT_LABELS: Record<string, () => string> = {
+  Type: () => vscode.l10n.t("Type"),
+  Min: () => vscode.l10n.t("Min"),
+  Max: () => vscode.l10n.t("Max"),
+  Unique: () => vscode.l10n.t("Unique"),
+  Nulls: () => vscode.l10n.t("Nulls"),
+};
+
 export class DatabaseExplorer implements vscode.TreeDataProvider<ExplorerNode> {
   private _onDidChangeTreeData = new vscode.EventEmitter<
     ExplorerNode | undefined | null | void
@@ -120,7 +129,7 @@ export class DatabaseExplorer implements vscode.TreeDataProvider<ExplorerNode> {
     if (element.type === "table" || element.type === "view") {
       item.command = {
         command: "f4dataprqt.explorer.openOverview",
-        title: "Open Overview",
+        title: vscode.l10n.t("Open Overview"),
         arguments: [element],
       };
     }
@@ -415,6 +424,15 @@ export class DatabaseExplorer implements vscode.TreeDataProvider<ExplorerNode> {
     if (element.type === "column") {
       return element.name;
     }
+    if (element.type === "tables-folder") {
+      return vscode.l10n.t("Tables");
+    }
+    if (element.type === "views-folder") {
+      return vscode.l10n.t("Views");
+    }
+    if (element.type === "column-stat") {
+      return STAT_LABELS[element.name]?.() ?? element.name;
+    }
     return element.name;
   }
 
@@ -430,7 +448,7 @@ export class DatabaseExplorer implements vscode.TreeDataProvider<ExplorerNode> {
       return undefined;
     }
     if (element.type === "database-detached") {
-      return "(detached)";
+      return vscode.l10n.t("(detached)");
     }
     if (element.type === "column") {
       return element.dataType;
@@ -452,12 +470,12 @@ export class DatabaseExplorer implements vscode.TreeDataProvider<ExplorerNode> {
    */
   private formatRowCount(count: number): string {
     if (count >= 1_000_000) {
-      return `${(count / 1_000_000).toFixed(1)}M rows`;
+      return vscode.l10n.t("{0}M rows", (count / 1_000_000).toFixed(1));
     }
     if (count >= 1_000) {
-      return `${(count / 1_000).toFixed(1)}K rows`;
+      return vscode.l10n.t("{0}K rows", (count / 1_000).toFixed(1));
     }
-    return `${count} rows`;
+    return vscode.l10n.t("{0} rows", count);
   }
 
   /**
@@ -549,34 +567,51 @@ export class DatabaseExplorer implements vscode.TreeDataProvider<ExplorerNode> {
   private getTooltip(element: ExplorerNode): string {
     switch (element.type) {
       case "database": {
-        const parts = [`Database: ${element.name}`];
+        const parts = [vscode.l10n.t("Database: {0}", element.name)];
         if (element.name === "memory") {
-          parts.push("(in-memory)");
+          parts.push(vscode.l10n.t("(in-memory)"));
         }
-        if (element.isCurrent) parts.push("(current)");
-        if (element.isReadOnly) parts.push("(read-only)");
+        if (element.isCurrent) parts.push(vscode.l10n.t("(current)"));
+        if (element.isReadOnly) parts.push(vscode.l10n.t("(read-only)"));
         if (element.engineType && element.engineType !== "duckdb") {
-          parts.push(`\nEngine: ${element.engineType}`);
+          parts.push("\n" + vscode.l10n.t("Engine: {0}", element.engineType));
         }
-        if (element.dbPath) parts.push(`\nPath: ${element.dbPath}`);
+        if (element.dbPath) {
+          parts.push("\n" + vscode.l10n.t("Path: {0}", element.dbPath));
+        }
         return parts.join(" ");
       }
       case "database-detached": {
-        const parts = [`Database: ${element.name}`, "(detached)"];
-        if (element.dbPath) parts.push(`\nPath: ${element.dbPath}`);
+        const parts = [
+          vscode.l10n.t("Database: {0}", element.name),
+          vscode.l10n.t("(detached)"),
+        ];
+        if (element.dbPath) {
+          parts.push("\n" + vscode.l10n.t("Path: {0}", element.dbPath));
+        }
         return parts.join(" ");
       }
       case "schema":
-        return `Schema: ${element.database}.${element.name}`;
+        return vscode.l10n.t("Schema: {0}.{1}", String(element.database), element.name);
       case "table":
-        return `Table: ${element.database}.${element.schema}.${element.name}`;
+        return vscode.l10n.t(
+          "Table: {0}.{1}.{2}",
+          String(element.database),
+          String(element.schema),
+          element.name
+        );
       case "view":
-        return `View: ${element.database}.${element.schema}.${element.name}`;
+        return vscode.l10n.t(
+          "View: {0}.{1}.{2}",
+          String(element.database),
+          String(element.schema),
+          element.name
+        );
       case "column":
         const nullable = element.isNullable ? "NULL" : "NOT NULL";
         return `${element.dataType} ${nullable}`;
       case "column-stat":
-        return `${element.name}: ${element.statValue}`;
+        return `${this.getLabel(element)}: ${element.statValue}`;
       default:
         return element.name;
     }

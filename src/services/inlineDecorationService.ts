@@ -77,7 +77,7 @@ function updateLoadingText(): void {
     return;
   }
   const elapsed = Math.floor((Date.now() - loading.startTime) / 1000);
-  const text = `  ⏳ running (${elapsed}s)`;
+  const text = "  ⏳ " + vscode.l10n.t("running ({0}s)", elapsed);
 
   const decorations: vscode.DecorationOptions[] = loading.lines.map((line) => ({
     range: new vscode.Range(
@@ -156,7 +156,7 @@ export function showExecutionDecorations(
     ),
     renderOptions: {
       after: {
-        contentText: `  ✓ executed (${timeMs.toFixed(1)}ms)`,
+        contentText: "  ✓ " + vscode.l10n.t("executed ({0}ms)", timeMs.toFixed(1)),
         color: new vscode.ThemeColor("editorCodeLens.foreground"),
         fontStyle: "italic" as const,
       },
@@ -182,7 +182,9 @@ export function showErrorDecoration(
     errorMessage.length > maxLen
       ? errorMessage.slice(0, maxLen - 1) + "…"
       : errorMessage;
-  const label = errorType ? `${errorType} Error: ${msg}` : msg;
+  const label = errorType
+    ? vscode.l10n.t("{0} Error: {1}", errorType, msg)
+    : msg;
 
   const decorations: vscode.DecorationOptions[] = [
     {

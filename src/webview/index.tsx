@@ -4,6 +4,7 @@ import { QueryPanel } from './QueryPanel';
 import { FileOverview } from './FileOverview';
 import { ContainerOverview } from './ContainerOverview';
 import type { MultiQueryResultWithPages, DataOverviewMetadata, ContainerOverviewMetadata } from './types';
+import { l10n } from './l10n';
 
 // VS Code API for communicating with extension
 declare const acquireVsCodeApi: () => {
@@ -34,7 +35,7 @@ interface AppState {
 function App() {
   const [state, setState] = React.useState<AppState>({
     viewMode: 'loading',
-    loadingMessage: 'Loading…',
+    loadingMessage: l10n.t('Loading…'),
     result: null,
     fileMetadata: null,
     containerMetadata: null,
@@ -76,13 +77,13 @@ function App() {
         setState(prev => ({
           ...prev,
           viewMode: 'loading',
-          loadingMessage: message.message || 'Loading…',
+          loadingMessage: message.message || l10n.t('Loading…'),
         }));
       } else if (message.type === 'queryError') {
         setState(prev => ({
           ...prev,
           viewMode: 'loading',
-          loadingMessage: `Error: ${message.error}`,
+          loadingMessage: l10n.t('Error: {0}', message.error),
         }));
       }
     };
@@ -107,7 +108,7 @@ function App() {
             className="btn btn-surface"
             onClick={() => setState(prev => ({ ...prev, viewMode: 'fileOverview' }))}
           >
-            Back to Schema
+            {l10n.t("Back to Schema")}
           </button>
         )}
       </div>
@@ -149,7 +150,7 @@ function App() {
   return (
     <div className="loading">
       <div className="loading-spinner" />
-      <span className="loading-text">Loading…</span>
+      <span className="loading-text">{l10n.t("Loading…")}</span>
     </div>
   );
 }

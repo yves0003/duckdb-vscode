@@ -5,3 +5,7 @@ node_modules
 *.vsix
 packages
 .DS_Store
+
+# Local test data
+*.csv
+*.parquet

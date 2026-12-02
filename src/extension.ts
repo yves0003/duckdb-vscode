@@ -29,6 +29,7 @@ import {
   ExtensionNode,
 } from "./explorer/ExtensionsExplorer";
 import { getHistoryService } from "./services/historyService";
+import { postToActiveResultsPanel } from "./services/resultsPanels";
 import {
   registerSqlCodeLens,
   SqlCodeLensProvider,
@@ -232,7 +233,7 @@ function handleDuckDBError(
 
   showErrorDiagnostic(editor.document, errInfo, sqlStartOffset);
   vscode.window.showErrorMessage(
-    `DuckDB ${errInfo.type} Error: ${errInfo.message}`,
+    vscode.l10n.t("DuckDB {0} Error: {1}", errInfo.type, errInfo.message),
   );
 
   // Inline error decoration
@@ -311,7 +312,7 @@ export async function activate(context: vscode.ExtensionContext) {
       };
     });
   } catch (error) {
-    vscode.window.showErrorMessage(`Failed to initialize DuckDB: ${error}`);
+    vscode.window.showErrorMessage(vscode.l10n.t("Failed to initialize DuckDB: {0}", String(error)));
   }
 
   // Create status bar item (right side, low priority = far right)
@@ -342,7 +343,7 @@ export async function activate(context: vscode.ExtensionContext) {
     async () => {
       const editor = vscode.window.activeTextEditor;
       if (!editor) {
-        vscode.window.showWarningMessage("No active editor");
+        vscode.window.showWarningMessage(vscode.l10n.t("No active editor"));
         return;
       }
 
@@ -352,7 +353,7 @@ export async function activate(context: vscode.ExtensionContext) {
         : editor.document.getText(selection);
 
       if (!sql.trim()) {
-        vscode.window.showWarningMessage("No SQL to execute");
+        vscode.window.showWarningMessage(vscode.l10n.t("No SQL to execute"));
         return;
       }
 
@@ -463,7 +464,7 @@ export async function activate(context: vscode.ExtensionContext) {
       const sql = document.getText().slice(startOffset, endOffset).trim();
 
       if (!sql) {
-        vscode.window.showWarningMessage("No SQL to execute");
+        vscode.window.showWarningMessage(vscode.l10n.t("No SQL to execute"));
         return;
       }
 
@@ -570,7 +571,7 @@ export async function activate(context: vscode.ExtensionContext) {
             // No matching editor — still show diagnostic + notification
             showErrorDiagnostic(document, error.duckdbError, startOffset);
             vscode.window.showErrorMessage(
-              `DuckDB ${error.duckdbError.type} Error: ${error.duckdbError.message}`,
+              vscode.l10n.t("DuckDB {0} Error: {1}", error.duckdbError.type, error.duckdbError.message),
             );
           }
         } else {
@@ -588,7 +589,7 @@ export async function activate(context: vscode.ExtensionContext) {
       const editor = vscode.window.activeTextEditor;
       if (!editor || editor.document.languageId !== "sql") {
         vscode.window.showWarningMessage(
-          "No active SQL editor. Open a .sql file first.",
+          vscode.l10n.t("No active SQL editor. Open a .sql file first."),
         );
         return;
       }
@@ -598,7 +599,7 @@ export async function activate(context: vscode.ExtensionContext) {
       const statements = parseSqlStatements(text);
 
       if (statements.length === 0) {
-        vscode.window.showWarningMessage("No SQL statements found in file");
+        vscode.window.showWarningMessage(vscode.l10n.t("No SQL statements found in file"));
         return;
       }
 
@@ -689,29 +690,32 @@ export async function activate(context: vscode.ExtensionContext) {
     }
     httpWarningShown = true;
 
+    const install = vscode.l10n.t("Install cache_httpfs");
+    const continueAnyway = vscode.l10n.t("Continue Anyway");
     const choice = await vscode.window.showWarningMessage(
-      "Live preview paused: queries with HTTP/S3 sources can cause rate limiting without caching. " +
-        "Install the cache_httpfs extension to cache HTTP responses locally.",
-      "Install cache_httpfs",
-      "Continue Anyway",
+      vscode.l10n.t(
+        "Live preview paused: queries with HTTP/S3 sources can cause rate limiting without caching. Install the cache_httpfs extension to cache HTTP responses locally.",
+      ),
+      install,
+      continueAnyway,
     );
 
-    if (choice === "Install cache_httpfs") {
+    if (choice === install) {
       try {
         await installAndLoadExtension((sql) => db.run(sql), "cache_httpfs");
         await addExtensionToAutoLoad("cache_httpfs");
         cacheHttpfsLoaded = true;
         vscode.window.showInformationMessage(
-          "cache_httpfs installed, loaded, and added to auto-load.",
+          vscode.l10n.t("cache_httpfs installed, loaded, and added to auto-load."),
         );
         return true;
       } catch (error) {
         vscode.window.showErrorMessage(
-          `Failed to install cache_httpfs: ${error}`,
+          vscode.l10n.t("Failed to install cache_httpfs: {0}", String(error)),
         );
         return false;
       }
-    } else if (choice === "Continue Anyway") {
+    } else if (choice === continueAnyway) {
       httpBypassCheck = true;
       return true;
     }
@@ -921,7 +925,7 @@ export async function activate(context: vscode.ExtensionContext) {
       // Execute and get the virtual URI
       const virtualUri = await executeAndPeek(uri, startOffset, endOffset);
       if (!virtualUri) {
-        vscode.window.showWarningMessage("No SQL to execute.");
+        vscode.window.showWarningMessage(vscode.l10n.t("No SQL to execute."));
         return;
       }
 
@@ -1011,7 +1015,7 @@ export async function activate(context: vscode.ExtensionContext) {
           action: "none",
         });
         items.push({
-          label: "Detached Databases",
+          label: vscode.l10n.t("Detached Databases"),
           kind: vscode.QuickPickItemKind.Separator,
           action: "none",
         });
@@ -1024,7 +1028,7 @@ export async function activate(context: vscode.ExtensionContext) {
             label: `$(debug-disconnect) ${displayName}`,
             description:
               dbInfo.type === "memory" ? undefined : dbInfo.path || undefined,
-            detail: "Click to attach",
+            detail: vscode.l10n.t("Click to attach"),
             action: "reattach",
             databaseName: dbInfo.alias,
           });
@@ -1035,24 +1039,24 @@ export async function activate(context: vscode.ExtensionContext) {
       items.push(
         { label: "", kind: vscode.QuickPickItemKind.Separator, action: "none" },
         {
-          label: "$(new-file) Create New Database...",
-          description: "Create a new .duckdb file",
+          label: vscode.l10n.t("$(new-file) Create New Database..."),
+          description: vscode.l10n.t("Create a new .duckdb file"),
           action: "create",
         },
         {
-          label: "$(folder-opened) Attach Existing...",
-          description: "Attach an existing .duckdb file",
+          label: vscode.l10n.t("$(folder-opened) Attach Existing..."),
+          description: vscode.l10n.t("Attach an existing .duckdb file"),
           action: "attach",
         },
         {
-          label: "$(terminal) Attach with SQL...",
-          description: "Run a custom ATTACH command (e.g. Postgres, SQLite)",
+          label: vscode.l10n.t("$(terminal) Attach with SQL..."),
+          description: vscode.l10n.t("Run a custom ATTACH command (e.g. Postgres, SQLite)"),
           action: "manual",
         },
       );
 
       const selected = await vscode.window.showQuickPick(items, {
-        placeHolder: "🦆 Select Database",
+        placeHolder: vscode.l10n.t("🦆 Select Database"),
       });
 
       if (!selected || selected.action === "none") {
@@ -1063,7 +1067,7 @@ export async function activate(context: vscode.ExtensionContext) {
         case "create": {
           const fileUri = await vscode.window.showSaveDialog({
             filters: { "DuckDB Database": ["duckdb"] },
-            title: "Create New DuckDB Database",
+            title: vscode.l10n.t("Create New DuckDB Database"),
             defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
           });
 
@@ -1087,11 +1091,11 @@ export async function activate(context: vscode.ExtensionContext) {
               await setDefaultDatabase(alias);
 
               vscode.window.showInformationMessage(
-                `🦆 Created database: ${alias}`,
+                vscode.l10n.t("🦆 Created database: {0}", alias),
               );
             } catch (error) {
               vscode.window.showErrorMessage(
-                `Failed to create database: ${error}`,
+                vscode.l10n.t("Failed to create database: {0}", String(error)),
               );
             }
           }
@@ -1104,7 +1108,7 @@ export async function activate(context: vscode.ExtensionContext) {
             canSelectFolders: false,
             canSelectMany: false,
             filters: { "DuckDB Database": ["duckdb", "db"] },
-            title: "Attach DuckDB Database File",
+            title: vscode.l10n.t("Attach DuckDB Database File"),
           });
 
           if (fileUri && fileUri[0]) {
@@ -1115,17 +1119,17 @@ export async function activate(context: vscode.ExtensionContext) {
             const readOnlyChoice = await vscode.window.showQuickPick(
               [
                 {
-                  label: "Read & Write",
-                  description: "Full access to database",
+                  label: vscode.l10n.t("Read & Write"),
+                  description: vscode.l10n.t("Full access to database"),
                   readOnly: false,
                 },
                 {
-                  label: "Read Only",
-                  description: "No modifications allowed",
+                  label: vscode.l10n.t("Read Only"),
+                  description: vscode.l10n.t("No modifications allowed"),
                   readOnly: true,
                 },
               ],
-              { placeHolder: "Select access mode" },
+              { placeHolder: vscode.l10n.t("Select access mode") },
             );
 
             if (!readOnlyChoice) {
@@ -1153,13 +1157,13 @@ export async function activate(context: vscode.ExtensionContext) {
               });
               await setDefaultDatabase(alias);
 
-              const modeLabel = readOnlyChoice.readOnly ? " (read-only)" : "";
+              const modeLabel = readOnlyChoice.readOnly ? vscode.l10n.t(" (read-only)") : "";
               vscode.window.showInformationMessage(
-                `🦆 Attached database: ${alias}${modeLabel}`,
+                vscode.l10n.t("🦆 Attached database: {0}{1}", alias, String(modeLabel)),
               );
             } catch (error) {
               vscode.window.showErrorMessage(
-                `Failed to attach database: ${error}`,
+                vscode.l10n.t("Failed to attach database: {0}", String(error)),
               );
             }
           }
@@ -1176,7 +1180,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
             if (!config) {
               vscode.window.showErrorMessage(
-                `No configuration found for database: ${selected.databaseName}`,
+                vscode.l10n.t("No configuration found for database: {0}", selected.databaseName),
               );
               break;
             }
@@ -1187,18 +1191,18 @@ export async function activate(context: vscode.ExtensionContext) {
               const readOnlyChoice = await vscode.window.showQuickPick(
                 [
                   {
-                    label: "Read & Write",
-                    description: "Full access to database",
+                    label: vscode.l10n.t("Read & Write"),
+                    description: vscode.l10n.t("Full access to database"),
                     readOnly: false,
                   },
                   {
-                    label: "Read Only",
-                    description: "No modifications allowed",
+                    label: vscode.l10n.t("Read Only"),
+                    description: vscode.l10n.t("No modifications allowed"),
                     readOnly: true,
                   },
                 ],
                 {
-                  placeHolder: "Select access mode",
+                  placeHolder: vscode.l10n.t("Select access mode"),
                   // Pre-select the current mode
                 },
               );
@@ -1247,13 +1251,13 @@ export async function activate(context: vscode.ExtensionContext) {
                 );
               }
               databaseExplorer.refresh();
-              const modeLabel = readOnly ? " (read-only)" : "";
+              const modeLabel = readOnly ? vscode.l10n.t(" (read-only)") : "";
               vscode.window.showInformationMessage(
-                `🦆 Attached database: ${selected.databaseName}${modeLabel}`,
+                vscode.l10n.t("🦆 Attached database: {0}{1}", selected.databaseName, String(modeLabel)),
               );
             } catch (error) {
               vscode.window.showErrorMessage(
-                `Failed to attach database: ${error}`,
+                vscode.l10n.t("Failed to attach database: {0}", String(error)),
               );
             }
           }
@@ -1263,13 +1267,13 @@ export async function activate(context: vscode.ExtensionContext) {
         case "manual": {
           // Let user enter a custom ATTACH SQL command
           const sql = await vscode.window.showInputBox({
-            prompt: "Enter the ATTACH SQL command",
+            prompt: vscode.l10n.t("Enter the ATTACH SQL command"),
             placeHolder:
               "ATTACH 'postgres://user:pass@host:5432/db' AS mydb (TYPE postgres)",
             ignoreFocusOut: true,
             validateInput: (value) => {
               if (!value.trim()) {
-                return "SQL command is required";
+                return vscode.l10n.t("SQL command is required");
               }
               return undefined;
             },
@@ -1289,11 +1293,11 @@ export async function activate(context: vscode.ExtensionContext) {
           // Only prompt for alias if we couldn't parse one from the SQL
           if (!alias) {
             const enteredAlias = await vscode.window.showInputBox({
-              prompt: "Could not detect alias — enter a name for this database",
+              prompt: vscode.l10n.t("Could not detect alias — enter a name for this database"),
               ignoreFocusOut: true,
               validateInput: (value) => {
                 if (!value.trim()) {
-                  return "Alias is required";
+                  return vscode.l10n.t("Alias is required");
                 }
                 return undefined;
               },
@@ -1321,11 +1325,11 @@ export async function activate(context: vscode.ExtensionContext) {
             await setDefaultDatabase(alias);
 
             vscode.window.showInformationMessage(
-              `🦆 Attached database: ${alias}`,
+              vscode.l10n.t("🦆 Attached database: {0}", alias),
             );
           } catch (error) {
             vscode.window.showErrorMessage(
-              `Failed to execute ATTACH command: ${error}`,
+              vscode.l10n.t("Failed to execute ATTACH command: {0}", String(error)),
             );
           }
           break;
@@ -1343,7 +1347,7 @@ export async function activate(context: vscode.ExtensionContext) {
               await setDefaultDatabase(selected.databaseName);
             } catch (error) {
               vscode.window.showErrorMessage(
-                `Failed to switch database: ${error}`,
+                vscode.l10n.t("Failed to switch database: {0}", String(error)),
               );
             }
           }
@@ -1381,7 +1385,7 @@ export async function activate(context: vscode.ExtensionContext) {
     "f4dataprqt.queryFile",
     async (uri: vscode.Uri) => {
       if (!uri) {
-        vscode.window.showWarningMessage("No file selected");
+        vscode.window.showWarningMessage(vscode.l10n.t("No file selected"));
         return;
       }
 
@@ -1406,7 +1410,7 @@ export async function activate(context: vscode.ExtensionContext) {
           getMaxCopyRows(),
         );
       } catch (error) {
-        vscode.window.showErrorMessage(`Query failed: ${error}`);
+        vscode.window.showErrorMessage(vscode.l10n.t("Query failed: {0}", String(error)));
       }
     },
   );
@@ -1415,13 +1419,13 @@ export async function activate(context: vscode.ExtensionContext) {
     "f4dataprqt.copyQuery",
     async (uri: vscode.Uri) => {
       if (!uri) {
-        vscode.window.showWarningMessage("No file selected");
+        vscode.window.showWarningMessage(vscode.l10n.t("No file selected"));
         return;
       }
 
       const sql = getQueryForFile(uri);
       await vscode.env.clipboard.writeText(sql);
-      vscode.window.showInformationMessage("Query copied to clipboard");
+      vscode.window.showInformationMessage(vscode.l10n.t("Query copied to clipboard"));
     },
   );
 
@@ -1429,7 +1433,7 @@ export async function activate(context: vscode.ExtensionContext) {
     "f4dataprqt.summarizeFile",
     async (uri: vscode.Uri) => {
       if (!uri) {
-        vscode.window.showWarningMessage("No file selected");
+        vscode.window.showWarningMessage(vscode.l10n.t("No file selected"));
         return;
       }
 
@@ -1574,7 +1578,7 @@ export async function activate(context: vscode.ExtensionContext) {
               if (kind === "database" || kind === "schema") {
                 item.command = {
                   command: "editor.action.triggerSuggest",
-                  title: "Re-trigger completions",
+                  title: vscode.l10n.t("Re-trigger completions"),
                 };
               }
 
@@ -1621,6 +1625,24 @@ export async function activate(context: vscode.ExtensionContext) {
     console.error("🦆 autoAttachDatabases failed:", error);
   });
 
+  // Results grid context menu: VS Code's default Cut/Copy/Paste are hidden
+  // there (cells are read-only), so Copy is routed to the focused panel.
+  const resultsCopySelectionCmd = vscode.commands.registerCommand(
+    "f4dataprqt.results.copySelection",
+    () => {
+      postToActiveResultsPanel({ type: "copySelection" });
+    },
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("f4dataprqt.openSettings", () =>
+      vscode.commands.executeCommand(
+        "workbench.action.openSettings",
+        `@ext:${context.extension.id}`,
+      ),
+    ),
+  );
+
   const explorerRefreshCmd = vscode.commands.registerCommand(
     "f4dataprqt.explorer.refresh",
     () => {
@@ -1654,7 +1676,7 @@ export async function activate(context: vscode.ExtensionContext) {
           getMaxCopyRows(),
         );
       } catch (error) {
-        vscode.window.showErrorMessage(`Query failed: ${error}`);
+        vscode.window.showErrorMessage(vscode.l10n.t("Query failed: {0}", String(error)));
       }
     },
   );
@@ -1680,7 +1702,7 @@ export async function activate(context: vscode.ExtensionContext) {
           getMaxCopyRows(),
         );
       } catch (error) {
-        vscode.window.showErrorMessage(`Describe failed: ${error}`);
+        vscode.window.showErrorMessage(vscode.l10n.t("Describe failed: {0}", String(error)));
       }
     },
   );
@@ -1706,7 +1728,7 @@ export async function activate(context: vscode.ExtensionContext) {
           getMaxCopyRows(),
         );
       } catch (error) {
-        vscode.window.showErrorMessage(`Summarize failed: ${error}`);
+        vscode.window.showErrorMessage(vscode.l10n.t("Summarize failed: {0}", String(error)));
       }
     },
   );
@@ -1750,7 +1772,7 @@ export async function activate(context: vscode.ExtensionContext) {
         });
         await vscode.window.showTextDocument(doc);
       } catch (error) {
-        vscode.window.showErrorMessage(`Failed to get definition: ${error}`);
+        vscode.window.showErrorMessage(vscode.l10n.t("Failed to get definition: {0}", String(error)));
       }
     },
   );
@@ -1793,7 +1815,7 @@ export async function activate(context: vscode.ExtensionContext) {
         name = `"${node.name}"`;
       }
       await vscode.env.clipboard.writeText(name);
-      vscode.window.showInformationMessage(`Copied: ${name}`);
+      vscode.window.showInformationMessage(vscode.l10n.t("Copied: {0}", name));
     },
   );
 
@@ -1820,7 +1842,7 @@ export async function activate(context: vscode.ExtensionContext) {
           getMaxCopyRows(),
         );
       } catch (error) {
-        vscode.window.showErrorMessage(`Query failed: ${error}`);
+        vscode.window.showErrorMessage(vscode.l10n.t("Query failed: {0}", String(error)));
       }
     },
   );
@@ -1835,13 +1857,14 @@ export async function activate(context: vscode.ExtensionContext) {
       const objectType = node.type === "table" ? "TABLE" : "VIEW";
       const schema = node.schema || "main";
 
+      const drop = vscode.l10n.t("Drop");
       const confirm = await vscode.window.showWarningMessage(
-        `Are you sure you want to drop ${objectType} ${node.name}?`,
+        vscode.l10n.t("Are you sure you want to drop {0} {1}?", objectType, node.name),
         { modal: true },
-        "Drop",
+        drop,
       );
 
-      if (confirm === "Drop") {
+      if (confirm === drop) {
         try {
           await dropObject(
             (sql) => db.run(sql),
@@ -1852,10 +1875,10 @@ export async function activate(context: vscode.ExtensionContext) {
           );
           databaseExplorer.refresh();
           vscode.window.showInformationMessage(
-            `Dropped ${objectType} ${node.name}`,
+            vscode.l10n.t("Dropped {0} {1}", String(objectType), node.name),
           );
         } catch (error) {
-          vscode.window.showErrorMessage(`Failed to drop: ${error}`);
+          vscode.window.showErrorMessage(vscode.l10n.t("Failed to drop: {0}", String(error)));
         }
       }
     },
@@ -1868,18 +1891,19 @@ export async function activate(context: vscode.ExtensionContext) {
         return;
       }
 
+      const hide = vscode.l10n.t("Hide");
       const confirm = await vscode.window.showWarningMessage(
-        `Hide schema "${node.name}" from the explorer? You can restore it in Settings > DuckDB > Explorer: Ignored Schemas.`,
-        "Hide",
+        vscode.l10n.t("Hide schema \"{0}\" from the explorer? You can restore it in Settings > DuckDB > Explorer: Ignored Schemas.", node.name),
+        hide,
       );
-      if (confirm !== "Hide") {
+      if (confirm !== hide) {
         return;
       }
 
       await addIgnoredSchema(node.name);
       databaseExplorer.refresh();
       vscode.window.showInformationMessage(
-        `Schema "${node.name}" is now hidden from the explorer.`,
+        vscode.l10n.t("Schema \"{0}\" is now hidden from the explorer.", node.name),
       );
     },
   );
@@ -1890,15 +1914,15 @@ export async function activate(context: vscode.ExtensionContext) {
       const ignored = getIgnoredSchemas();
       if (ignored.length === 0) {
         vscode.window.showInformationMessage(
-          "No schemas are currently hidden.",
+          vscode.l10n.t("No schemas are currently hidden."),
         );
         return;
       }
 
       const selected = await vscode.window.showQuickPick(ignored, {
-        placeHolder: "Select a schema to show again",
+        placeHolder: vscode.l10n.t("Select a schema to show again"),
         canPickMany: true,
-        title: "Hidden Schemas",
+        title: vscode.l10n.t("Hidden Schemas"),
       });
 
       if (selected && selected.length > 0) {
@@ -1912,7 +1936,7 @@ export async function activate(context: vscode.ExtensionContext) {
         );
         databaseExplorer.refresh();
         vscode.window.showInformationMessage(
-          `Restored ${selected.length} schema(s) to the explorer.`,
+          vscode.l10n.t("Restored {0} schema(s) to the explorer.", selected.length),
         );
       }
     },
@@ -1963,20 +1987,20 @@ export async function activate(context: vscode.ExtensionContext) {
           }
         }
       } catch (error) {
-        vscode.window.showErrorMessage(`Failed to search tables: ${error}`);
+        vscode.window.showErrorMessage(vscode.l10n.t("Failed to search tables: {0}", String(error)));
         return;
       }
 
       if (items.length === 0) {
-        vscode.window.showInformationMessage("No tables or views found.");
+        vscode.window.showInformationMessage(vscode.l10n.t("No tables or views found."));
         return;
       }
 
       const selected = await vscode.window.showQuickPick(items, {
-        placeHolder: "Type to search for a table or view...",
+        placeHolder: vscode.l10n.t("Type to search for a table or view..."),
         matchOnDescription: true,
         matchOnDetail: true,
-        title: "Find Table or View",
+        title: vscode.l10n.t("Find Table or View"),
       });
 
       if (selected) {
@@ -1999,7 +2023,7 @@ export async function activate(context: vscode.ExtensionContext) {
             getMaxCopyRows(),
           );
         } catch (error) {
-          vscode.window.showErrorMessage(`Query failed: ${error}`);
+          vscode.window.showErrorMessage(vscode.l10n.t("Query failed: {0}", String(error)));
         }
       }
     },
@@ -2062,10 +2086,10 @@ export async function activate(context: vscode.ExtensionContext) {
 
         await vscode.env.clipboard.writeText(sql);
         vscode.window.showInformationMessage(
-          "Copied INSERT template to clipboard",
+          vscode.l10n.t("Copied INSERT template to clipboard"),
         );
       } catch (error) {
-        vscode.window.showErrorMessage(`Failed to generate INSERT: ${error}`);
+        vscode.window.showErrorMessage(vscode.l10n.t("Failed to generate INSERT: {0}", String(error)));
       }
     },
   );
@@ -2101,12 +2125,10 @@ export async function activate(context: vscode.ExtensionContext) {
         }
         await vscode.env.clipboard.writeText(ddl);
         vscode.window.showInformationMessage(
-          `Copied CREATE ${
-            node.type === "view" ? "VIEW" : "TABLE"
-          } to clipboard`,
+          vscode.l10n.t("Copied CREATE {0} to clipboard", String(node.type === "view" ? "VIEW" : "TABLE")),
         );
       } catch (error) {
-        vscode.window.showErrorMessage(`Failed to generate DDL: ${error}`);
+        vscode.window.showErrorMessage(vscode.l10n.t("Failed to generate DDL: {0}", String(error)));
       }
     },
   );
@@ -2126,10 +2148,10 @@ export async function activate(context: vscode.ExtensionContext) {
         updateStatusBar();
         databaseExplorer.refresh();
         vscode.window.showInformationMessage(
-          `Now using database: ${node.name}`,
+          vscode.l10n.t("Now using database: {0}", node.name),
         );
       } catch (error) {
-        vscode.window.showErrorMessage(`Failed to switch database: ${error}`);
+        vscode.window.showErrorMessage(vscode.l10n.t("Failed to switch database: {0}", String(error)));
       }
     },
   );
@@ -2151,7 +2173,7 @@ export async function activate(context: vscode.ExtensionContext) {
       }
       if (node.name === "memory") {
         vscode.window.showWarningMessage(
-          "Cannot detach the default memory database",
+          vscode.l10n.t("Cannot detach the default memory database"),
         );
         return;
       }
@@ -2178,9 +2200,74 @@ export async function activate(context: vscode.ExtensionContext) {
 
         databaseExplorer.refresh();
         updateStatusBar();
-        vscode.window.showInformationMessage(`Detached database: ${node.name}`);
+        vscode.window.showInformationMessage(vscode.l10n.t("Detached database: {0}", node.name));
       } catch (error) {
-        vscode.window.showErrorMessage(`Failed to detach database: ${error}`);
+        vscode.window.showErrorMessage(vscode.l10n.t("Failed to detach database: {0}", String(error)));
+      }
+    },
+  );
+
+  // Reload a file database: DETACH + ATTACH with the same alias and mode, so
+  // changes written to the file by another process show up in the explorer.
+  const explorerReloadDatabaseCmd = vscode.commands.registerCommand(
+    "f4dataprqt.explorer.reloadDatabase",
+    async (node: ExplorerNode) => {
+      if (node.type !== "database") {
+        return;
+      }
+
+      const config = getConfiguredDatabases().find(
+        (c) => c.alias === node.name,
+      );
+      if (!config || config.type !== "file" || !config.path) {
+        vscode.window.showWarningMessage(
+          vscode.l10n.t("Reload is only available for file databases: {0}", node.name),
+        );
+        return;
+      }
+
+      const workspaceRoot =
+        vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || "";
+      const filePath = path.isAbsolute(config.path)
+        ? config.path
+        : path.resolve(workspaceRoot, config.path);
+      const readOnly = config.readOnly ?? false;
+      const runFn = (sql: string) => db.run(sql);
+
+      let wasCurrent = false;
+      let detached = false;
+      try {
+        const actualCurrentDb = await getCurrentDatabase(async (s) => ({
+          rows: await db.query(s),
+        }));
+        wasCurrent = node.name === actualCurrentDb;
+
+        // DuckDB won't allow detaching the default database
+        if (wasCurrent) {
+          await switchDatabase(runFn, "memory");
+          currentDatabase = "memory";
+        }
+
+        await detachDatabase(runFn, node.name);
+        detached = true;
+        await attachDatabase(runFn, filePath, config.alias, readOnly);
+
+        if (wasCurrent) {
+          await switchDatabase(runFn, node.name);
+          currentDatabase = node.name;
+        }
+
+        vscode.window.showInformationMessage(vscode.l10n.t("Reloaded database: {0}", node.name));
+      } catch (error) {
+        // Re-attach failed (file missing, locked by another process, …):
+        // keep the database listed as detached so it can be retried.
+        if (detached) {
+          await updateDatabaseAttachedState(node.name, false);
+        }
+        vscode.window.showErrorMessage(vscode.l10n.t("Failed to reload database: {0}", String(error)));
+      } finally {
+        databaseExplorer.refresh();
+        updateStatusBar();
       }
     },
   );
@@ -2199,7 +2286,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
       if (!config) {
         vscode.window.showErrorMessage(
-          `No configuration found for database: ${node.name}`,
+          vscode.l10n.t("No configuration found for database: {0}", node.name),
         );
         return;
       }
@@ -2210,17 +2297,17 @@ export async function activate(context: vscode.ExtensionContext) {
         const readOnlyChoice = await vscode.window.showQuickPick(
           [
             {
-              label: "Read & Write",
-              description: "Full access to database",
+              label: vscode.l10n.t("Read & Write"),
+              description: vscode.l10n.t("Full access to database"),
               readOnly: false,
             },
             {
-              label: "Read Only",
-              description: "No modifications allowed",
+              label: vscode.l10n.t("Read Only"),
+              description: vscode.l10n.t("No modifications allowed"),
               readOnly: true,
             },
           ],
-          { placeHolder: "Select access mode" },
+          { placeHolder: vscode.l10n.t("Select access mode") },
         );
 
         if (!readOnlyChoice) {
@@ -2263,12 +2350,12 @@ export async function activate(context: vscode.ExtensionContext) {
         }
 
         databaseExplorer.refresh();
-        const modeLabel = readOnly ? " (read-only)" : "";
+        const modeLabel = readOnly ? vscode.l10n.t(" (read-only)") : "";
         vscode.window.showInformationMessage(
-          `Attached database: ${node.name}${modeLabel}`,
+          vscode.l10n.t("Attached database: {0}{1}", node.name, String(modeLabel)),
         );
       } catch (error) {
-        vscode.window.showErrorMessage(`Failed to attach database: ${error}`);
+        vscode.window.showErrorMessage(vscode.l10n.t("Failed to attach database: {0}", String(error)));
       }
     },
   );
@@ -2281,21 +2368,22 @@ export async function activate(context: vscode.ExtensionContext) {
         return;
       }
 
+      const remove = vscode.l10n.t("Remove");
       const confirm = await vscode.window.showWarningMessage(
-        `Remove "${node.name}" from workspace settings?`,
+        vscode.l10n.t("Remove \"{0}\" from workspace settings?", node.name),
         { modal: true },
-        "Remove",
+        remove,
       );
 
-      if (confirm === "Remove") {
+      if (confirm === remove) {
         try {
           await removeDatabaseFromSettings(node.name);
           databaseExplorer.refresh();
           vscode.window.showInformationMessage(
-            `Removed database configuration: ${node.name}`,
+            vscode.l10n.t("Removed database configuration: {0}", node.name),
           );
         } catch (error) {
-          vscode.window.showErrorMessage(`Failed to remove database: ${error}`);
+          vscode.window.showErrorMessage(vscode.l10n.t("Failed to remove database: {0}", String(error)));
         }
       }
     },
@@ -2310,14 +2398,14 @@ export async function activate(context: vscode.ExtensionContext) {
       }
 
       const schemaName = await vscode.window.showInputBox({
-        prompt: "Enter schema name",
+        prompt: vscode.l10n.t("Enter schema name"),
         placeHolder: "my_schema",
         validateInput: (value) => {
           if (!value || !value.trim()) {
-            return "Schema name is required";
+            return vscode.l10n.t("Schema name is required");
           }
           if (!/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(value)) {
-            return "Invalid schema name";
+            return vscode.l10n.t("Invalid schema name");
           }
           return null;
         },
@@ -2331,10 +2419,10 @@ export async function activate(context: vscode.ExtensionContext) {
         await createSchema((sql) => db.run(sql), node.name, schemaName);
         databaseExplorer.refresh();
         vscode.window.showInformationMessage(
-          `Created schema: ${node.name}.${schemaName}`,
+          vscode.l10n.t("Created schema: {0}.{1}", node.name, schemaName),
         );
       } catch (error) {
-        vscode.window.showErrorMessage(`Failed to create schema: ${error}`);
+        vscode.window.showErrorMessage(vscode.l10n.t("Failed to create schema: {0}", String(error)));
       }
     },
   );
@@ -2397,7 +2485,7 @@ export async function activate(context: vscode.ExtensionContext) {
       const entries = getHistoryService().getEntries();
 
       if (entries.length === 0) {
-        vscode.window.showInformationMessage("No query history yet.");
+        vscode.window.showInformationMessage(vscode.l10n.t("No query history yet."));
         return;
       }
 
@@ -2437,10 +2525,10 @@ export async function activate(context: vscode.ExtensionContext) {
       });
 
       const selected = await vscode.window.showQuickPick(items, {
-        placeHolder: "Type to search query history...",
+        placeHolder: vscode.l10n.t("Type to search query history..."),
         matchOnDescription: true,
         matchOnDetail: true,
-        title: "Search Query History",
+        title: vscode.l10n.t("Search Query History"),
       });
 
       if (!selected) {
@@ -2450,11 +2538,11 @@ export async function activate(context: vscode.ExtensionContext) {
       // Offer actions on the selected entry
       const action = await vscode.window.showQuickPick(
         [
-          { label: "$(play) Run Again", action: "run" },
-          { label: "$(go-to-file) Open in Editor", action: "open" },
-          { label: "$(copy) Copy SQL", action: "copy" },
+          { label: vscode.l10n.t("$(play) Run Again"), action: "run" },
+          { label: vscode.l10n.t("$(go-to-file) Open in Editor"), action: "open" },
+          { label: vscode.l10n.t("$(copy) Copy SQL"), action: "copy" },
         ],
-        { placeHolder: "What would you like to do with this query?" },
+        { placeHolder: vscode.l10n.t("What would you like to do with this query?") },
       );
 
       if (!action) {
@@ -2489,7 +2577,7 @@ export async function activate(context: vscode.ExtensionContext) {
               sourceFile: null,
             });
           } catch (error) {
-            vscode.window.showErrorMessage(`Query failed: ${error}`);
+            vscode.window.showErrorMessage(vscode.l10n.t("Query failed: {0}", String(error)));
           }
           break;
         }
@@ -2503,7 +2591,7 @@ export async function activate(context: vscode.ExtensionContext) {
         }
         case "copy": {
           await vscode.env.clipboard.writeText(selected.entry.sql);
-          vscode.window.showInformationMessage("SQL copied to clipboard");
+          vscode.window.showInformationMessage(vscode.l10n.t("SQL copied to clipboard"));
           break;
         }
       }
@@ -2544,7 +2632,7 @@ export async function activate(context: vscode.ExtensionContext) {
           sourceFile: null,
         });
       } catch (error) {
-        vscode.window.showErrorMessage(`Query failed: ${error}`);
+        vscode.window.showErrorMessage(vscode.l10n.t("Query failed: {0}", String(error)));
       }
     },
   );
@@ -2572,7 +2660,7 @@ export async function activate(context: vscode.ExtensionContext) {
       }
 
       await vscode.env.clipboard.writeText(node.entry.sql);
-      vscode.window.showInformationMessage("SQL copied to clipboard");
+      vscode.window.showInformationMessage(vscode.l10n.t("SQL copied to clipboard"));
     },
   );
 
@@ -2590,15 +2678,16 @@ export async function activate(context: vscode.ExtensionContext) {
   const historyClearAllCmd = vscode.commands.registerCommand(
     "f4dataprqt.history.clearAll",
     async () => {
+      const clear = vscode.l10n.t("Clear");
       const confirm = await vscode.window.showWarningMessage(
-        "Clear all query history?",
+        vscode.l10n.t("Clear all query history?"),
         { modal: true },
-        "Clear",
+        clear,
       );
 
-      if (confirm === "Clear") {
+      if (confirm === clear) {
         await getHistoryService().clearAll();
-        vscode.window.showInformationMessage("Query history cleared");
+        vscode.window.showInformationMessage(vscode.l10n.t("Query history cleared"));
       }
     },
   );
@@ -2640,11 +2729,11 @@ export async function activate(context: vscode.ExtensionContext) {
       }
       try {
         await installAndLoadExtension((sql) => db.run(sql), node.name);
-        vscode.window.showInformationMessage(`Loaded extension: ${node.name}`);
+        vscode.window.showInformationMessage(vscode.l10n.t("Loaded extension: {0}", node.name));
         extensionsExplorer.refresh();
       } catch (error) {
         vscode.window.showErrorMessage(
-          `Failed to load extension ${node.name}: ${error}`,
+          vscode.l10n.t("Failed to load extension {0}: {1}", node.name, String(error)),
         );
       }
     },
@@ -2657,7 +2746,7 @@ export async function activate(context: vscode.ExtensionContext) {
         return;
       }
       await addExtensionToAutoLoad(node.name);
-      vscode.window.showInformationMessage(`Added ${node.name} to auto-load.`);
+      vscode.window.showInformationMessage(vscode.l10n.t("Added {0} to auto-load.", node.name));
       extensionsExplorer.refresh();
     },
   );
@@ -2670,7 +2759,7 @@ export async function activate(context: vscode.ExtensionContext) {
       }
       await removeExtensionFromAutoLoad(node.name);
       vscode.window.showInformationMessage(
-        `Removed ${node.name} from auto-load.`,
+        vscode.l10n.t("Removed {0} from auto-load.", node.name),
       );
       extensionsExplorer.refresh();
     },
@@ -2765,7 +2854,7 @@ export async function activate(context: vscode.ExtensionContext) {
           }
         } catch (error) {
           vscode.window.showErrorMessage(
-            `Could not open source file: ${error}`,
+            vscode.l10n.t("Could not open source file: {0}", String(error)),
           );
         }
       } else {
@@ -2780,7 +2869,7 @@ export async function activate(context: vscode.ExtensionContext) {
           await vscode.window.showTextDocument(doc, { preserveFocus: false });
         } else {
           vscode.window.showInformationMessage(
-            "No source file associated with this results panel",
+            vscode.l10n.t("No source file associated with this results panel"),
           );
         }
       }
@@ -2800,6 +2889,7 @@ export async function activate(context: vscode.ExtensionContext) {
     completionProvider,
     treeView,
     explorerRefreshCmd,
+    resultsCopySelectionCmd,
     explorerSelectTop100Cmd,
     explorerDescribeCmd,
     explorerSummarizeCmd,
@@ -2816,6 +2906,7 @@ export async function activate(context: vscode.ExtensionContext) {
     explorerUseDatabaseCmd,
     explorerAttachDatabaseCmd,
     explorerDetachDatabaseCmd,
+    explorerReloadDatabaseCmd,
     explorerReattachDatabaseCmd,
     explorerForgetDatabaseCmd,
     explorerNewSchemaCmd,
@@ -2992,13 +3083,13 @@ async function attachSingleDatabase(
   // Validate config before doing any async work
   if (dbConfig.type === "file" && !dbConfig.path) {
     vscode.window.showWarningMessage(
-      `DuckDB: Database "${dbConfig.alias}" missing path`,
+      vscode.l10n.t("DuckDB: Database \"{0}\" missing path", dbConfig.alias),
     );
     return "failed";
   }
   if (dbConfig.type === "manual" && !dbConfig.sql) {
     vscode.window.showWarningMessage(
-      `DuckDB: Database "${dbConfig.alias}" missing sql`,
+      vscode.l10n.t("DuckDB: Database \"{0}\" missing sql", dbConfig.alias),
     );
     return "failed";
   }
@@ -3014,7 +3105,7 @@ async function attachSingleDatabase(
       await vscode.workspace.fs.stat(vscode.Uri.file(resolvedFilePath));
     } catch {
       vscode.window.showErrorMessage(
-        `DuckDB: Database file not found: ${dbConfig.path}`,
+        vscode.l10n.t("DuckDB: Database file not found: {0}", dbConfig.path),
       );
       await updateDatabaseAttachedState(dbConfig.alias, false);
       return "failed";
@@ -3026,7 +3117,7 @@ async function attachSingleDatabase(
     conn = await db.createConnection();
   } catch (error) {
     vscode.window.showErrorMessage(
-      `DuckDB: Failed to open connection for "${dbConfig.alias}": ${error}`,
+      vscode.l10n.t("DuckDB: Failed to open connection for \"{0}\": {1}", dbConfig.alias, String(error)),
     );
     return "failed";
   }
@@ -3071,16 +3162,26 @@ async function attachSingleDatabase(
     const isTimeout = errMessage.startsWith("__attach_timeout__:");
 
     const message = isTimeout
-      ? `DuckDB: Auto-attach timed out for "${dbConfig.alias}" after ${timeoutMs}ms (check VPN/network). Marked as detached.`
-      : `DuckDB: Failed to attach "${dbConfig.alias}": ${errMessage}`;
+      ? vscode.l10n.t(
+          "DuckDB: Auto-attach timed out for \"{0}\" after {1}ms (check VPN/network). Marked as detached.",
+          dbConfig.alias,
+          timeoutMs,
+        )
+      : vscode.l10n.t(
+          "DuckDB: Failed to attach \"{0}\": {1}",
+          dbConfig.alias,
+          errMessage,
+        );
 
     // Non-blocking notification with a Retry affordance.
+    const retry = vscode.l10n.t("Retry");
+    const openSettings = vscode.l10n.t("Open Settings");
     vscode.window
-      .showWarningMessage(message, "Retry", "Open Settings")
+      .showWarningMessage(message, retry, openSettings)
       .then((choice) => {
-        if (choice === "Retry") {
+        if (choice === retry) {
           vscode.commands.executeCommand("f4dataprqt.selectDatabase");
-        } else if (choice === "Open Settings") {
+        } else if (choice === openSettings) {
           vscode.commands.executeCommand(
             "workbench.action.openSettings",
             "f4dataprqt.databases",
@@ -3126,7 +3227,7 @@ async function autoLoadExtensions(
       loadedCount++;
     } catch (error) {
       vscode.window.showWarningMessage(
-        `DuckDB: Failed to load extension "${ext}": ${error}`,
+        vscode.l10n.t("DuckDB: Failed to load extension \"{0}\": {1}", ext, String(error)),
       );
     }
   }
@@ -3158,14 +3259,14 @@ async function showExtensionsQuickPick(
   const items: (vscode.QuickPickItem & { action: string; extName?: string })[] =
     [
       {
-        label: "Currently enabled extensions",
+        label: vscode.l10n.t("Currently enabled extensions"),
         kind: vscode.QuickPickItemKind.Separator,
         action: "none",
       },
     ];
 
   if (enabledExtensions.length === 0) {
-    items.push({ label: "  (none configured)", action: "none" });
+    items.push({ label: vscode.l10n.t("  (none configured)"), action: "none" });
   } else {
     for (const ext of enabledExtensions) {
       const isLoaded = loadedExtensions.includes(ext);
@@ -3181,7 +3282,7 @@ async function showExtensionsQuickPick(
   items.push(
     { label: "", kind: vscode.QuickPickItemKind.Separator, action: "none" },
     {
-      label: "Add Extension",
+      label: vscode.l10n.t("Add Extension"),
       kind: vscode.QuickPickItemKind.Separator,
       action: "none",
     },
@@ -3200,13 +3301,13 @@ async function showExtensionsQuickPick(
   }
 
   items.push({
-    label: "$(edit) Other...",
-    description: "Enter a custom extension name",
+    label: vscode.l10n.t("$(edit) Other..."),
+    description: vscode.l10n.t("Enter a custom extension name"),
     action: "custom",
   });
 
   const selected = await vscode.window.showQuickPick(items, {
-    placeHolder: "🦆 Manage Extensions",
+    placeHolder: vscode.l10n.t("🦆 Manage Extensions"),
   });
 
   if (!selected || selected.action === "none") {
@@ -3223,10 +3324,10 @@ async function showExtensionsQuickPick(
         try {
           await installAndLoadExtension(runFn, selected.extName);
           vscode.window.showInformationMessage(
-            `🦆 Loaded extension: ${selected.extName}`,
+            vscode.l10n.t("🦆 Loaded extension: {0}", selected.extName),
           );
         } catch (error) {
-          vscode.window.showErrorMessage(`Failed to load extension: ${error}`);
+          vscode.window.showErrorMessage(vscode.l10n.t("Failed to load extension: {0}", String(error)));
         }
       }
       break;
@@ -3236,7 +3337,7 @@ async function showExtensionsQuickPick(
       if (selected.extName) {
         await removeExtensionFromAutoLoad(selected.extName);
         vscode.window.showInformationMessage(
-          `🦆 Removed extension: ${selected.extName} (restart to unload)`,
+          vscode.l10n.t("🦆 Removed extension: {0} (restart to unload)", selected.extName),
         );
       }
       break;
@@ -3244,18 +3345,18 @@ async function showExtensionsQuickPick(
 
     case "custom": {
       const extName = await vscode.window.showInputBox({
-        prompt: "Enter extension name",
-        placeHolder: "e.g., httpfs, postgres, spatial",
+        prompt: vscode.l10n.t("Enter extension name"),
+        placeHolder: vscode.l10n.t("e.g., httpfs, postgres, spatial"),
       });
       if (extName) {
         await addExtensionToAutoLoad(extName);
         try {
           await installAndLoadExtension(runFn, extName);
           vscode.window.showInformationMessage(
-            `🦆 Loaded extension: ${extName}`,
+            vscode.l10n.t("🦆 Loaded extension: {0}", extName),
           );
         } catch (error) {
-          vscode.window.showErrorMessage(`Failed to load extension: ${error}`);
+          vscode.window.showErrorMessage(vscode.l10n.t("Failed to load extension: {0}", String(error)));
         }
       }
       break;
@@ -3270,7 +3371,7 @@ function updateStatusBar() {
   const displayName =
     currentDatabase === "memory" ? ":memory:" : currentDatabase;
   statusBarItem.text = `$(database) ${displayName}`;
-  statusBarItem.tooltip = `DuckDB: ${displayName}\nClick to switch database`;
+  statusBarItem.tooltip = vscode.l10n.t("DuckDB: {0}\nClick to switch database", displayName);
 
   // Also refresh CodeLens to show updated database
   codeLensProvider?.refresh();

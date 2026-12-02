@@ -48,12 +48,13 @@ Performance Note: When you execute a query, the extension copies the result into
 - **Quick Column sorting** — Click headers to sort ASC/DESC
 - **Quick Column filtering** — Filter by values, ranges, or patterns
 - **Cell selection** — Click, Shift+click for ranges, copy to clipboard
-- **Cell expansion & editing** — Double-click to view full values (JSON syntax highlighted), or edit and save back to the source file (parquet, csv, json, etc.)
+- **Cell expansion & editing** — Double-click to view full values (JSON syntax highlighted), or, with `f4dataprqt.fileViewer.enableEditing` turned on, edit and save back to the source file (parquet, csv, json, etc.)
 - **Editable SQL** — "View SQL" modals are now editors: tweak and press ⌘↵ to re-run
 - **Export options** — CSV, Parquet, JSON, JSONL, or open in new tab
 
 ### Column Statistics
 
+- **On demand** — Nothing is computed when a file opens; generate stats for one column from its header, or for all columns from the columns panel
 - **Top values** — Most frequent values for string columns
 - **Descriptive stats** — Min, max, mean, percentiles, null counts
 - **Distribution histograms** — Visual distribution for numeric columns
@@ -188,7 +189,7 @@ Automatically open `.parquet` files with the DuckDB data viewer (default: `true`
 
 #### `f4dataprqt.fileViewer.csv`
 
-Automatically open `.csv` and `.tsv` files with the DuckDB data viewer (default: `true`).
+Automatically open `.csv` and `.tsv` files with the DuckDB data viewer (default: `false`). When off, open a file with **right-click → Open With… → DuckDB Data Viewer**.
 
 #### `f4dataprqt.fileViewer.json`
 
@@ -196,35 +197,44 @@ Automatically open `.jsonl` and `.ndjson` files with the DuckDB data viewer (def
 
 #### `f4dataprqt.fileViewer.excel`
 
-Automatically open `.xlsx` files with the DuckDB data viewer (default: `true`). For workbooks with multiple sheets, a sheet picker is shown first. Requires the DuckDB `excel` extension, which is auto-installed on first use.
+Automatically open `.xlsx` files with the DuckDB data viewer (default: `false`). For workbooks with multiple sheets, a sheet picker is shown first. Requires the DuckDB `excel` extension, which is auto-installed on first use.
 
 #### `f4dataprqt.fileViewer.openMode`
 
-Landing view when opening a data file (default: `"schema"`).
+Landing view when opening a data file (default: `"data"`).
 
 | Value    | Description                                                                                   |
 | -------- | --------------------------------------------------------------------------------------------- |
-| `schema` | Show column metadata first — safe for any file size. Click "Query" to load rows on demand.    |
-| `data`   | Jump straight into rows. The full result is materialized into a DuckDB temp table and rows stream into the viewport via infinite scroll. |
+| `data`   | Jump straight into rows, streamed into the viewport via infinite scroll. Parquet files are read directly from disk; CSV, JSON and Excel are copied into a DuckDB temp table first. |
+| `schema` | Show column metadata first. Pick columns and a row count, then click "Select" to load rows on demand. |
 
-> **Large files:** In `data` mode the entire file is loaded into a temp table. DuckDB will spill to disk if it exceeds `memoryLimit`, but very large files can still be slow to open. If you regularly work with multi-GB files, keep the default `schema` mode and use the query buttons to sample or project specific columns.
-
-> **Column statistics on open:** In `schema` mode, the overview runs `SUMMARIZE` over every column of the whole file as soon as it opens. This is CPU-bound: expect roughly 15 seconds for 7 million rows × 100 columns. To skip it, open straight into the data with a row cap:
+> **Large Parquet files open instantly.** They are not copied: each page is read straight from the file (≈0.1 s for 7 million rows, even deep in the file). Sorting or filtering builds a small index of matching row numbers once (under a second for 7 million rows), then each page is fetched by row number. When `enableEditing` is on, Parquet files are copied into a temp table like other formats, because edits need the copy.
+>
+> **Large CSV / JSON / Excel files** are copied into a temp table (text formats have no index, so reading deep pages directly would re-parse the whole file each time). DuckDB spills to disk past `memoryLimit`, but very large files can still be slow to open. Set an `openRowLimit` or switch to `schema` mode and load only the columns you need:
 >
 > ```json
 > {
->   "f4dataprqt.fileViewer.openMode": "data",
->   "f4dataprqt.fileViewer.openRowLimit": 1000
+>   "f4dataprqt.fileViewer.openRowLimit": 100000
 > }
 > ```
->
-> Selecting only the columns you need before querying also cuts load time roughly in proportion.
+
+> **Column statistics are on demand:** Nothing is summarized when a file opens. The stats icon on a column header reads **Generate stats for …** and computes that column only; once computed it reads **View stats for …**. Unique count and null % for every column (`SUMMARIZE`) run only when you click **Generate stats for all columns**, in the columns panel or in the schema overview. On large files that full summary is CPU-bound: expect roughly 15 seconds for 7 million rows × 100 columns.
 
 #### `f4dataprqt.fileViewer.openRowLimit`
 
 Optional row cap when `openMode` is `"data"` (default: `0` = unlimited).
 
 Set to a positive number (e.g. `100000`) to apply a `LIMIT` to the auto-open query. Useful for sampling huge files without materializing the full result.
+
+#### `f4dataprqt.fileViewer.enableEditing`
+
+Allow editing cells and saving them back to the source file (default: `false`, read-only).
+
+When enabled, double-click a cell to edit it. Supported formats: parquet, CSV, TSV, JSON, JSONL and NDJSON (Excel files stay read-only). Editing is only available when the whole file is loaded — no column selection and no `openRowLimit`.
+
+> **Each save rewrites the whole file** (through a temp file and an atomic rename, so the original is never half-written). On multi-million-row files every edit can take several seconds, and the rewritten file uses DuckDB's default write options.
+
+The setting takes effect the next time a file is loaded.
 
 ### Results Display
 

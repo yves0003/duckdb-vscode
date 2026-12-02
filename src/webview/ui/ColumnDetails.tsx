@@ -3,6 +3,7 @@ import type { ColumnStats } from '../types';
 import { Histogram } from './Histogram';
 import { TimeSeriesChart } from './TimeSeriesChart';
 import { formatCount } from '../utils/format';
+import { l10n } from '../l10n';
 
 /**
  * Detailed column statistics view — shared between ColumnsPanel and FileOverview.
@@ -19,19 +20,19 @@ export function ColumnDetails({ stats, inferredType }: { stats: ColumnStats; inf
     <div className="column-details">
       <div className="column-stats-grid">
         <div className="column-stat">
-          <span className="column-stat-label">Total</span>
+          <span className="column-stat-label">{l10n.t("Total")}</span>
           <span className="column-stat-value">{stats.total.toLocaleString()}</span>
         </div>
         <div className="column-stat">
-          <span className="column-stat-label">Non-null</span>
+          <span className="column-stat-label">{l10n.t("Non-null")}</span>
           <span className="column-stat-value">{stats.nonNull.toLocaleString()}</span>
         </div>
         <div className="column-stat">
-          <span className="column-stat-label">Null</span>
+          <span className="column-stat-label">{l10n.t("Null")}</span>
           <span className="column-stat-value">{stats.nullCount.toLocaleString()}</span>
         </div>
         <div className="column-stat">
-          <span className="column-stat-label">Unique</span>
+          <span className="column-stat-label">{l10n.t("Unique")}</span>
           <span className="column-stat-value">~{stats.unique.toLocaleString()}</span>
         </div>
       </div>
@@ -50,16 +51,16 @@ export function ColumnDetails({ stats, inferredType }: { stats: ColumnStats; inf
       ) : (!isDate && !isComplexType && (stats.min !== null || stats.max !== null)) ? (
         <div className="column-stats-grid">
           <div className="column-stat">
-            <span className="column-stat-label">Min</span>
+            <span className="column-stat-label">{l10n.t("Min")}</span>
             <span className="column-stat-value">{stats.min ?? 'NULL'}</span>
           </div>
           <div className="column-stat">
-            <span className="column-stat-label">Max</span>
+            <span className="column-stat-label">{l10n.t("Max")}</span>
             <span className="column-stat-value">{stats.max ?? 'NULL'}</span>
           </div>
           {stats.mean !== undefined && (
             <div className="column-stat">
-              <span className="column-stat-label">Mean</span>
+              <span className="column-stat-label">{l10n.t("Mean")}</span>
               <span className="column-stat-value">
                 {stats.mean.toLocaleString(undefined, { maximumFractionDigits: 2 })}
               </span>
@@ -67,7 +68,7 @@ export function ColumnDetails({ stats, inferredType }: { stats: ColumnStats; inf
           )}
           {stats.stddev !== undefined && (
             <div className="column-stat">
-              <span className="column-stat-label">Std Dev</span>
+              <span className="column-stat-label">{l10n.t("Std Dev")}</span>
               <span className="column-stat-value">
                 {stats.stddev.toLocaleString(undefined, { maximumFractionDigits: 2 })}
               </span>
@@ -79,7 +80,7 @@ export function ColumnDetails({ stats, inferredType }: { stats: ColumnStats; inf
       {/* Top values for string/boolean columns (not complex types) */}
       {stats.topValues && stats.topValues.length > 0 && !isComplexType && (
         <div className="column-top-values-section">
-          <span className="column-section-title">Top Values</span>
+          <span className="column-section-title">{l10n.t("Top Values")}</span>
           <MiniTopValues data={stats.topValues} total={stats.nonNull} />
         </div>
       )}
@@ -102,16 +103,16 @@ function NumericDistribution({ stats, histogram }: NumericDistributionProps) {
   const formatVal = (v: number | undefined) => 
     v !== undefined ? v.toLocaleString(undefined, { maximumFractionDigits: 2 }) : '—';
   
-  const statRows: { label: string; value: number | undefined; isRange?: [number, number] }[] = [
-    { label: 'Min', value: min ?? undefined },
-    { label: 'Max', value: max ?? undefined },
-    { label: '5th %', value: stats.quantiles?.q05 },
-    { label: '25th %', value: stats.quantiles?.q25 },
-    { label: '50th % (median)', value: stats.quantiles?.q50 },
-    { label: '75th %', value: stats.quantiles?.q75 },
-    { label: '95th %', value: stats.quantiles?.q95 },
-    { label: 'Mean', value: stats.mean },
-    { label: 'Std Dev', value: stats.stddev },
+  const statRows: { key: string; label: string; value: number | undefined; isRange?: [number, number] }[] = [
+    { key: 'min', label: l10n.t('Min'), value: min ?? undefined },
+    { key: 'max', label: l10n.t('Max'), value: max ?? undefined },
+    { key: 'q05', label: l10n.t('5th %'), value: stats.quantiles?.q05 },
+    { key: 'q25', label: l10n.t('25th %'), value: stats.quantiles?.q25 },
+    { key: 'q50', label: l10n.t('50th % (median)'), value: stats.quantiles?.q50 },
+    { key: 'q75', label: l10n.t('75th %'), value: stats.quantiles?.q75 },
+    { key: 'q95', label: l10n.t('95th %'), value: stats.quantiles?.q95 },
+    { key: 'mean', label: l10n.t('Mean'), value: stats.mean },
+    { key: 'stddev', label: l10n.t('Std Dev'), value: stats.stddev },
   ];
   
   const iqrRange: [number, number] | undefined = 
@@ -121,7 +122,7 @@ function NumericDistribution({ stats, histogram }: NumericDistributionProps) {
   
   return (
     <div className="numeric-distribution">
-      <span className="column-section-title">Distribution</span>
+      <span className="column-section-title">{l10n.t("Distribution")}</span>
       
         <Histogram
         data={histogram} 
@@ -132,18 +133,18 @@ function NumericDistribution({ stats, histogram }: NumericDistributionProps) {
       />
       
       <div className="stats-table">
-        <div className="stats-table-header">Approx. Statistics</div>
+        <div className="stats-table-header">{l10n.t("Approx. Statistics")}</div>
         {statRows.map((row, idx) => (
           <div 
             key={idx}
             className={`stats-table-row ${highlightValue === row.value ? 'highlighted' : ''}`}
             onMouseEnter={() => {
               if (row.value !== undefined) {
-                if ((row.label === '25th %' || row.label === '75th %') && iqrRange) {
+                if ((row.key === 'q25' || row.key === 'q75') && iqrRange) {
                   setHighlightValue(row.value);
                   setHighlightRange(iqrRange);
                 } 
-                else if (row.label === 'Std Dev' && stats.mean !== undefined && stats.stddev !== undefined) {
+                else if (row.key === 'stddev' && stats.mean !== undefined && stats.stddev !== undefined) {
                   setHighlightValue(null);
                   setHighlightRange([stats.mean - stats.stddev, stats.mean]);
                 }
@@ -199,7 +200,7 @@ export function MiniTopValues({ data, total }: { data: { value: string; count: n
               style={{ width: `${(otherItem.count / maxCount) * 100}%` }}
             />
           </div>
-          <span className="mini-top-value-label other">Other</span>
+          <span className="mini-top-value-label other">{l10n.t("Other")}</span>
           <span className="mini-top-value-stats">
             <span className="mini-top-value-count">{formatCount(otherItem.count)}</span>
             <span className="mini-top-value-pct">({((otherItem.count / total) * 100).toFixed(0)}%)</span>

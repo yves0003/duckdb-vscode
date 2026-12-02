@@ -60,7 +60,7 @@ export class HistoryExplorer implements vscode.TreeDataProvider<HistoryNode> {
     if (element.type === 'query' && element.entry) {
       item.command = {
         command: 'f4dataprqt.history.runAgain',
-        title: 'Run Again',
+        title: vscode.l10n.t("Run Again"),
         arguments: [element],
       };
     }
@@ -81,7 +81,7 @@ export class HistoryExplorer implements vscode.TreeDataProvider<HistoryNode> {
       if (groups.size === 0) {
         return [{
           type: 'empty',
-          label: 'No queries yet',
+          label: vscode.l10n.t("No queries yet"),
         }];
       }
 
@@ -90,7 +90,7 @@ export class HistoryExplorer implements vscode.TreeDataProvider<HistoryNode> {
       for (const [dateGroup, entries] of groups) {
         nodes.push({
           type: 'date-group',
-          label: dateGroup,
+          label: formatDateGroup(dateGroup),
           dateGroup,
         });
       }
@@ -148,7 +148,7 @@ export class HistoryExplorer implements vscode.TreeDataProvider<HistoryNode> {
         const duration = entry.durationMs < 1000 
           ? `${Math.round(entry.durationMs)}ms`
           : `${(entry.durationMs / 1000).toFixed(1)}s`;
-        return `${rows} rows · ${duration}`;
+        return vscode.l10n.t("{0} rows · {1}", rows, duration);
       }
       
       return '✓';
@@ -216,18 +216,18 @@ export class HistoryExplorer implements vscode.TreeDataProvider<HistoryNode> {
       md.appendCodeblock(entry.sql, 'sql');
       
       md.appendMarkdown('\n---\n');
-      md.appendMarkdown(`**Time:** ${entry.executedAt.toLocaleString()}\n\n`);
-      md.appendMarkdown(`**Database:** ${entry.databaseName}\n\n`);
+      md.appendMarkdown(`**${vscode.l10n.t("Time:")}** ${entry.executedAt.toLocaleString(vscode.env.language)}\n\n`);
+      md.appendMarkdown(`**${vscode.l10n.t("Database:")}** ${entry.databaseName}\n\n`);
       
       if (entry.error) {
-        md.appendMarkdown(`**Error:** ${entry.error}\n\n`);
+        md.appendMarkdown(`**${vscode.l10n.t("Error:")}** ${entry.error}\n\n`);
       } else {
-        md.appendMarkdown(`**Rows:** ${entry.rowCount ?? 'N/A'}\n\n`);
-        md.appendMarkdown(`**Duration:** ${entry.durationMs.toFixed(1)}ms\n\n`);
+        md.appendMarkdown(`**${vscode.l10n.t("Rows:")}** ${entry.rowCount ?? 'N/A'}\n\n`);
+        md.appendMarkdown(`**${vscode.l10n.t("Duration:")}** ${entry.durationMs.toFixed(1)}ms\n\n`);
       }
       
       if (entry.sourceFile) {
-        md.appendMarkdown(`**Source:** ${entry.sourceFile}\n\n`);
+        md.appendMarkdown(`**${vscode.l10n.t("Source:")}** ${entry.sourceFile}\n\n`);
       }
       
       return md;
@@ -235,4 +235,11 @@ export class HistoryExplorer implements vscode.TreeDataProvider<HistoryNode> {
     
     return undefined;
   }
+}
+
+/** Date groups are keyed "Today" / "Yesterday" / a formatted date. */
+function formatDateGroup(dateGroup: string): string {
+  if (dateGroup === 'Today') return vscode.l10n.t('Today');
+  if (dateGroup === 'Yesterday') return vscode.l10n.t('Yesterday');
+  return dateGroup;
 }

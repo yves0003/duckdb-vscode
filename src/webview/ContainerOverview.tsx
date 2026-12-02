@@ -6,6 +6,7 @@ import {
   ChevronDown, ChevronRight, FileText, Play, Table,
 } from 'lucide-react';
 import './styles.css';
+import { l10n } from './l10n';
 
 function getVscodeApi() {
   return (window as unknown as { vscodeApi: { postMessage: (msg: unknown) => void } }).vscodeApi;
@@ -63,7 +64,7 @@ export function ContainerOverview({ metadata }: ContainerOverviewProps) {
           </span>
           <span className="file-overview-stat-sep">&middot;</span>
           <span className="file-overview-stat">
-            {totalRows.toLocaleString()} total rows
+            {l10n.t("{0} total rows", totalRows.toLocaleString())}
           </span>
           <span className="file-overview-stat-sep">&middot;</span>
           <span className="file-overview-stat">
@@ -105,15 +106,15 @@ function SheetCard({ table, isExpanded, onToggleExpand, onOpen }: SheetCardProps
         <Table size={14} className="container-sheet-icon" />
         <span className="container-sheet-name">{table.name}</span>
         <span className="container-sheet-meta">
-          {formatCount(table.rowCount)} rows &middot; {table.columnCount} cols
+          {l10n.t("{0} rows · {1} cols", formatCount(table.rowCount), table.columnCount)}
         </span>
         <button
           className="btn btn-primary container-sheet-open-btn"
           onClick={(e) => { e.stopPropagation(); onOpen(); }}
-          title={`Open "${table.name}" in data viewer`}
+          title={l10n.t("Open \"{0}\" in data viewer", table.name)}
         >
           <Play size={11} />
-          Open
+          {l10n.t("Open")}
         </button>
       </div>
 
@@ -123,8 +124,8 @@ function SheetCard({ table, isExpanded, onToggleExpand, onOpen }: SheetCardProps
             <thead>
               <tr>
                 <th className="file-overview-schema-icon"></th>
-                <th className="file-overview-schema-name">Column</th>
-                <th className="file-overview-schema-type">Type</th>
+                <th className="file-overview-schema-name">{l10n.t("Column")}</th>
+                <th className="file-overview-schema-type">{l10n.t("Type")}</th>
               </tr>
             </thead>
             <tbody>

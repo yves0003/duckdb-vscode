@@ -9,10 +9,11 @@ import { FuzzyHighlight, EMPTY_POSITIONS } from './ui/FuzzyHighlight';
 import { CopyButton } from './ui/CopyButton';
 import { formatCount } from './utils/format';
 import { 
-  X, ChevronRight, ChevronDown, Search,
+  X, ChevronRight, ChevronDown, Search, BarChart2,
 } from 'lucide-react';
 import { getTypeIcon } from './utils/typeIcons';
 import './styles.css';
+import { l10n } from './l10n';
 
 // Sort options for columns
 type SortOption = 'default' | 'name-asc' | 'name-desc' | 'unique-asc' | 'unique-desc' | 'null-asc' | 'null-desc';
@@ -29,11 +30,14 @@ interface ColumnsPanelProps {
   initialExpandedColumn?: string | null;
   columnSummaries: ColumnSummary[];
   loadingSummaries: boolean;
+  summariesLoaded: boolean;
+  onGenerateSummaries: () => void;
+  columnTypes: string[];
 }
 
-export function ColumnsPanel({ 
-  columns, 
-  onClose, 
+export function ColumnsPanel({
+  columns,
+  onClose,
   onRequestStats,
   columnStats,
   loadingStats,
@@ -41,9 +45,26 @@ export function ColumnsPanel({
   width,
   onResize,
   initialExpandedColumn,
-  columnSummaries,
+  columnSummaries: loadedSummaries,
   loadingSummaries,
+  summariesLoaded,
+  onGenerateSummaries,
+  columnTypes,
 }: ColumnsPanelProps) {
+  // Until the user generates stats (or if SUMMARIZE failed), list columns
+  // with their declared types only — Unique / Null % stay blank.
+  const hasSummaries = summariesLoaded && loadedSummaries.length > 0;
+  const columnSummaries = useMemo<ColumnSummary[]>(
+    () => hasSummaries
+      ? loadedSummaries
+      : columns.map((name, i) => ({
+          name,
+          distinctCount: 0,
+          nullPercent: 0,
+          inferredType: columnTypes[i] || 'VARCHAR',
+        })),
+    [hasSummaries, loadedSummaries, columns, columnTypes]
+  );
   const [expandedColumn, setExpandedColumn] = useState<string | null>(initialExpandedColumn ?? null);
   const [hideNullColumns, setHideNullColumns] = useState(false);
   const [sortOption, setSortOption] = useState<SortOption>('default');
@@ -211,21 +232,21 @@ export function ColumnsPanel({
             : `${columnSummaries.length} Columns`}
           <CopyButton
             text={allColumnNamesText}
-            title="Copy all column names"
+            title={l10n.t("Copy all column names")}
             className="columns-copy-all-btn"
             size={14}
           />
-          {hiddenCount > 0 && <span className="columns-hidden-count">({hiddenCount} hidden)</span>}
+          {hiddenCount > 0 && <span className="columns-hidden-count">{l10n.t("({0} hidden)", hiddenCount)}</span>}
         </span>
         <div className="columns-header-actions">
           {hasEmptyColumns && (
             <Toggle
               checked={!hideNullColumns}
               onChange={(checked) => setHideNullColumns(!checked)}
-              label="Empty"
+              label={l10n.t("Empty")}
             />
           )}
-          <IconButton icon={<X size={16} />} tooltip="Close" onClick={onClose} />
+          <IconButton icon={<X size={16} />} tooltip={l10n.t("Close")} onClick={onClose} />
         </div>
       </div>
       
@@ -235,7 +256,7 @@ export function ColumnsPanel({
         <input
           type="text"
           className="input-base columns-search-input"
-          placeholder="Filter columns..."
+          placeholder={l10n.t("Filter columns...")}
           value={filterText}
           onChange={(e) => setFilterText(e.target.value)}
         />
@@ -243,36 +264,45 @@ export function ColumnsPanel({
           <button 
             className="columns-search-clear"
             onClick={() => setFilterText('')}
-            title="Clear filter"
+            title={l10n.t("Clear filter")}
           >
             <X size={14} />
           </button>
         )}
       </div>
-      
+
+      {!summariesLoaded && !loadingSummaries && (
+        <div className="columns-generate-stats">
+          <button className="btn" onClick={onGenerateSummaries}>
+            <BarChart2 size={12} />
+            {l10n.t("Generate stats for all columns")}
+          </button>
+        </div>
+      )}
+
       {/* Column list header */}
       <div className="columns-list-header">
-        <span className="columns-list-header-type" title="Data type"></span>
+        <span className="columns-list-header-type" title={l10n.t("Data type")}></span>
         <span 
           className={`columns-list-header-name sortable ${sortOption.startsWith('name') ? 'sorted' : ''}`}
           onClick={() => handleHeaderSort('name')}
-          title="Sort by name"
+          title={l10n.t("Sort by name")}
         >
-          Name{getSortIndicator('name')}
+          {l10n.t("Name")}{getSortIndicator('name')}
         </span>
         <span 
           className={`columns-list-header-unique sortable ${sortOption.startsWith('unique') ? 'sorted' : ''}`}
           onClick={() => handleHeaderSort('unique')}
-          title="Sort by distinct count"
+          title={l10n.t("Sort by distinct count")}
         >
-          Unique{getSortIndicator('unique')}
+          {l10n.t("Unique")}{getSortIndicator('unique')}
         </span>
         <span 
           className={`columns-list-header-null sortable ${sortOption.startsWith('null') ? 'sorted' : ''}`}
           onClick={() => handleHeaderSort('null')}
-          title="Sort by null percentage"
+          title={l10n.t("Sort by null percentage")}
         >
-          Null %{getSortIndicator('null')}
+          {l10n.t("Null %")}{getSortIndicator('null')}
         </span>
         <span className="columns-list-header-expand"></span>
       </div>
@@ -281,7 +311,7 @@ export function ColumnsPanel({
         {loadingSummaries ? (
           <div className="columns-panel-loading">
             <div className="loading-spinner small" />
-            <span>Loading column summaries...</span>
+            <span>{l10n.t("Loading column summaries...")}</span>
           </div>
         ) : filteredAndSortedSummaries.map((summary, idx) => (
           <ColumnRow
@@ -293,6 +323,7 @@ export function ColumnsPanel({
             isLoading={loadingStats === summary.name}
             error={loadingStats === summary.name ? statsError : null}
             highlightPositions={fuzzyPositions.get(summary.name) ?? EMPTY_POSITIONS}
+            hasSummary={hasSummaries}
           />
         ))}
       </div>
@@ -308,9 +339,10 @@ interface ColumnRowProps {
   isLoading: boolean;
   error: string | null;
   highlightPositions: Set<number>;
+  hasSummary: boolean;
 }
 
-function ColumnRow({ summary, isExpanded, onClick, stats, isLoading, error, highlightPositions }: ColumnRowProps) {
+function ColumnRow({ summary, isExpanded, onClick, stats, isLoading, error, highlightPositions, hasSummary }: ColumnRowProps) {
   const TypeIcon = getTypeIcon(summary.inferredType);
   
   return (
@@ -318,7 +350,7 @@ function ColumnRow({ summary, isExpanded, onClick, stats, isLoading, error, high
       <div className="column-row-header" onClick={onClick}>
         <CopyButton
           text={summary.name}
-          title={`Copy "${summary.name}"`}
+          title={l10n.t("Copy \"{0}\"", summary.name)}
           className="column-row-copy"
           size={12}
         />
@@ -330,11 +362,11 @@ function ColumnRow({ summary, isExpanded, onClick, stats, isLoading, error, high
         <span className="column-name">
           <FuzzyHighlight text={summary.name} indices={highlightPositions} />
         </span>
-        <span className="column-distinct" title="Distinct values">
-          {summary.distinctCount.toLocaleString()}
+        <span className="column-distinct" title={l10n.t("Distinct values")}>
+          {hasSummary ? summary.distinctCount.toLocaleString() : '—'}
         </span>
-        <span className="column-null-pct" title="% null">
-          {summary.nullPercent > 0 ? `${summary.nullPercent.toFixed(1)}%` : '—'}
+        <span className="column-null-pct" title={l10n.t("% null")}>
+          {hasSummary && summary.nullPercent > 0 ? `${summary.nullPercent.toFixed(1)}%` : '—'}
         </span>
         <span className="column-expand-icon">
           {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -346,7 +378,7 @@ function ColumnRow({ summary, isExpanded, onClick, stats, isLoading, error, high
           {isLoading ? (
             <div className="column-details-loading">
               <div className="loading-spinner small" />
-              <span>Loading statistics...</span>
+              <span>{l10n.t("Loading statistics...")}</span>
             </div>
           ) : error ? (
             <div className="column-details-error">
@@ -358,7 +390,7 @@ function ColumnRow({ summary, isExpanded, onClick, stats, isLoading, error, high
           ) : (
             <div className="column-details-loading">
               <div className="loading-spinner small" />
-              <span>Loading statistics...</span>
+              <span>{l10n.t("Loading statistics...")}</span>
             </div>
           )}
         </div>

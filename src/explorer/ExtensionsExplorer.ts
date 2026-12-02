@@ -93,7 +93,7 @@ export class ExtensionsExplorer
         return [
           {
             type: "empty",
-            name: "No extensions installed",
+            name: vscode.l10n.t("No extensions installed"),
           },
         ];
       }
@@ -110,7 +110,7 @@ export class ExtensionsExplorer
       return [
         {
           type: "empty",
-          name: "Failed to load extensions",
+          name: vscode.l10n.t("Failed to load extensions"),
         },
       ];
     }
@@ -157,9 +157,11 @@ export class ExtensionsExplorer
     if (element.type !== "extension") return undefined;
 
     const parts: string[] = [];
-    parts.push(element.isLoaded ? "loaded" : "installed");
+    parts.push(
+      element.isLoaded ? vscode.l10n.t("loaded") : vscode.l10n.t("installed")
+    );
     if (element.isAutoLoad) {
-      parts.push("auto-load");
+      parts.push(vscode.l10n.t("auto-load"));
     }
     return parts.join(" · ");
   }
@@ -175,15 +177,25 @@ export class ExtensionsExplorer
     const md = new vscode.MarkdownString();
     md.appendMarkdown(`**${element.name}**\n\n`);
     md.appendMarkdown(
-      `Status: ${
-        element.isLoaded ? "$(check) Loaded" : "$(circle-outline) Installed"
-      }\n\n`
+      vscode.l10n.t(
+        "Status: {0}",
+        element.isLoaded
+          ? vscode.l10n.t("$(check) Loaded")
+          : vscode.l10n.t("$(circle-outline) Installed")
+      ) + "\n\n"
     );
     md.appendMarkdown(
-      `Auto-load: ${element.isAutoLoad ? "$(check) Yes" : "$(close) No"}\n\n`
+      vscode.l10n.t(
+        "Auto-load: {0}",
+        element.isAutoLoad
+          ? vscode.l10n.t("$(check) Yes")
+          : vscode.l10n.t("$(close) No")
+      ) + "\n\n"
     );
     if (!element.isAutoLoad) {
-      md.appendMarkdown(`*Right-click → Add to Auto-load to load on startup*`);
+      md.appendMarkdown(
+        `*${vscode.l10n.t("Right-click → Add to Auto-load to load on startup")}*`
+      );
     }
     return md;
   }

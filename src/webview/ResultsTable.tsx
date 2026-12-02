@@ -22,6 +22,7 @@ import { PopoverMenu } from './ui/PopoverMenu';
 import { useToast } from './ui/useToast';
 import { Toast } from './ui/Toast';
 import './styles.css';
+import { l10n } from './l10n';
 
 // Get VS Code API (exposed globally from index.tsx)
 function getVscodeApi() {
@@ -41,6 +42,16 @@ const OVERSCAN_ROWS = 40;
  * evicted when this is exceeded. 80 chunks * 100 rows ≈ 8k rows resident.
  */
 const MAX_CACHED_CHUNKS = 80;
+
+/**
+ * VS Code context-menu context for the grid. Hides the default
+ * Cut/Copy/Paste (cells are read-only) so the menu shows only the
+ * extension's own Copy (see the webview/context menu in package.json).
+ */
+const GRID_CONTEXT_MENU = JSON.stringify({
+  webviewSection: 'f4dataprqtResultsGrid',
+  preventDefaultContextMenuItems: true,
+});
 /**
  * Browsers cap the rendered pixel height of a single element. In the Chromium
  * build backing the VS Code webview that ceiling is 2^24 = 16,777,216px
@@ -465,11 +476,11 @@ export function ResultsTable({
         ) {
           return;
         }
-        toast.show(message.error || 'Filter error');
+        toast.show(message.error || l10n.t("Filter error"));
       } else if (message.type === 'copyData') {
         setCopyLoading(false);
         if (message.error) {
-          toast.show('Copy failed');
+          toast.show(l10n.t("Copy failed"));
         } else if (message.data) {
           const { columns: copyColumns, rows: copyRows, maxCopyRows: limit } = message.data;
           const text = formatTableAsText(copyColumns, copyRows);
@@ -478,14 +489,14 @@ export function ResultsTable({
             const label = rowCount >= limit
               ? `${rowCount.toLocaleString()} rows (limit)`
               : `${rowCount.toLocaleString()} rows`;
-            toast.show(`Copied ${label}`);
+            toast.show(l10n.t("Copied {0}", label));
           }).catch(() => {
-            toast.show('Failed to copy');
+            toast.show(l10n.t("Failed to copy"));
           });
         }
       } else if (message.type === 'refreshError') {
         setIsRefreshing(false);
-        toast.show(message.error || 'Refresh failed');
+        toast.show(message.error || l10n.t("Refresh failed"));
       } else if (message.type === 'cellUpdated') {
         // Match against in-flight cell save by rowId+column.
         if (
@@ -521,7 +532,7 @@ export function ResultsTable({
         setCellSave(null);
         setCellSaveError(null);
         setExpandedCell(null);
-        toast.show('Cell saved');
+        toast.show(l10n.t("Cell saved"));
       }
     };
     window.addEventListener('message', handleMessage);
@@ -622,6 +633,8 @@ export function ResultsTable({
     });
   }, [cacheId, activeWhereClause]);
 
+  // Only computes stats for the clicked column. The all-columns SUMMARIZE
+  // is costly on wide/large results, so it runs only from the panel button.
   const openColumnStats = useCallback((columnName: string) => {
     if (showColumnsPanel && initialExpandedColumn === columnName) {
       setShowColumnsPanel(false);
@@ -629,10 +642,9 @@ export function ResultsTable({
     } else {
       setInitialExpandedColumn(columnName);
       setShowColumnsPanel(true);
-      if (!summariesLoaded) requestColumnSummaries();
-      requestColumnStats(columnName);
+      if (!columnStatsMap[columnName]) requestColumnStats(columnName);
     }
-  }, [showColumnsPanel, initialExpandedColumn, requestColumnStats, summariesLoaded, requestColumnSummaries]);
+  }, [showColumnsPanel, initialExpandedColumn, requestColumnStats, columnStatsMap]);
 
   const handleColumnResize = useCallback((column: string, width: number) => {
     setColumnWidths((prev) => ({ ...prev, [column]: Math.max(50, width) }));
@@ -664,9 +676,9 @@ export function ResultsTable({
   const copyToClipboard = useCallback(async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      toast.show(`Copied ${label}`);
+      toast.show(l10n.t("Copied {0}", label));
     } catch {
-      toast.show('Failed to copy');
+      toast.show(l10n.t("Failed to copy"));
     }
   }, [toast]);
 
@@ -856,22 +868,22 @@ export function ResultsTable({
     }
     if (truncated) {
       // Mention this in-line so the user knows why the copy is shorter.
-      lines.push(`-- truncated at ${SELECTION_ROW_CAP.toLocaleString()} rows; use "Copy Table" for the full export`);
+      lines.push(l10n.t('-- truncated at {0} rows; use "Copy Table" for the full export', SELECTION_ROW_CAP.toLocaleString()));
     }
     return lines.join('\n');
   }, [selection, columns, lookupRow, renderStart, renderEnd]);
 
   const getSelectionLabel = useCallback((): string => {
-    if (!selection) return 'visible rows';
+    if (!selection) return l10n.t('visible rows');
     const minRow = Math.min(selection.start.row, selection.end.row);
     const maxRow = Math.max(selection.start.row, selection.end.row);
     const minCol = Math.min(selection.start.col, selection.end.col);
     const maxCol = Math.max(selection.start.col, selection.end.col);
     const rowCount = maxRow - minRow + 1;
     const colCount = maxCol - minCol + 1;
-    if (rowCount === 1 && colCount === 1) return 'cell';
-    if (colCount === columns.length) return `${rowCount} row${rowCount > 1 ? 's' : ''}`;
-    return `${rowCount}×${colCount} cells`;
+    if (rowCount === 1 && colCount === 1) return l10n.t('cell');
+    if (colCount === columns.length) return rowCount > 1 ? l10n.t('{0} rows', rowCount) : l10n.t('1 row');
+    return l10n.t('{0}×{1} cells', rowCount, colCount);
   }, [selection, columns.length]);
 
   // Keyboard shortcuts
@@ -893,6 +905,42 @@ export function ResultsTable({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [getSelectionText, getSelectionLabel, copyToClipboard, selectAll]);
+
+  // VS Code's right-click "Copy" (and Edit > Copy) fires a DOM copy event.
+  // Cells are not text-selectable, so without this nothing gets copied.
+  useEffect(() => {
+    const handleCopy = (e: ClipboardEvent) => {
+      const active = document.activeElement;
+      if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement) return;
+      const textSelection = window.getSelection();
+      if (textSelection && textSelection.toString().length > 0) return;
+      if (!selection || !e.clipboardData) return;
+      e.preventDefault();
+      e.clipboardData.setData('text/plain', getSelectionText());
+      toast.show(l10n.t("Copied {0}", getSelectionLabel()));
+    };
+    document.addEventListener('copy', handleCopy);
+    return () => document.removeEventListener('copy', handleCopy);
+  }, [selection, getSelectionText, getSelectionLabel, toast]);
+
+  // "Copy" from the grid's context menu (f4dataprqt.results.copySelection).
+  useEffect(() => {
+    const handleMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'copySelection') {
+        copyToClipboard(getSelectionText(), getSelectionLabel());
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [getSelectionText, getSelectionLabel, copyToClipboard]);
+
+  // Right-clicking a cell outside the selection selects it, so the context
+  // menu's Copy applies to the cell under the cursor.
+  const handleCellContextMenu = useCallback((rowIdx: number, colIdx: number) => {
+    if (!isCellSelected(rowIdx, colIdx)) {
+      setSelection({ start: { row: rowIdx, col: colIdx }, end: { row: rowIdx, col: colIdx } });
+    }
+  }, [isCellSelected]);
 
   const selectionInfo = useMemo(() => {
     if (!selection) return null;
@@ -950,9 +998,9 @@ export function ResultsTable({
           </code>
           <span className="query-meta">
             {hasResults ? (
-              <span className="query-rows">{totalRows.toLocaleString()} rows</span>
+              <span className="query-rows">{l10n.t("{0} rows", totalRows.toLocaleString())}</span>
             ) : (
-              <span className="query-success">✓ success</span>
+              <span className="query-success">{l10n.t("✓ success")}</span>
             )}
             <span className="query-time">{executionTime.toFixed(1)}ms</span>
           </span>
@@ -996,6 +1044,9 @@ export function ResultsTable({
           initialExpandedColumn={initialExpandedColumn}
           columnSummaries={columnSummaries}
           loadingSummaries={loadingSummaries}
+          summariesLoaded={summariesLoaded}
+          onGenerateSummaries={requestColumnSummaries}
+          columnTypes={meta.columnTypes}
         />
       )}
 
@@ -1012,24 +1063,24 @@ export function ResultsTable({
       {/* Query header */}
       <div className="query-header">
         {isCollapsible && (
-          <span className="query-expand-icon" onClick={onToggleExpand} title="Collapse">▼</span>
+          <span className="query-expand-icon" onClick={onToggleExpand} title={l10n.t("Collapse")}>▼</span>
         )}
         {statementLabel && <span className="query-label">{statementLabel}</span>}
-        <code className="query-sql" onClick={() => setShowSqlModal(true)} title="Click to view full SQL">
+        <code className="query-sql" onClick={() => setShowSqlModal(true)} title={l10n.t("Click to view full SQL")}>
           <SqlPreview sql={sql} />
         </code>
         <span className="query-meta">
           {hasResults ? (
-            <span className="query-rows">{totalRows.toLocaleString()} rows</span>
+            <span className="query-rows">{l10n.t("{0} rows", totalRows.toLocaleString())}</span>
           ) : (
-            <span className="query-success">✓ success</span>
+            <span className="query-success">{l10n.t("✓ success")}</span>
           )}
           <span className="query-time">{executionTime.toFixed(1)}ms</span>
           <button
             className={`refresh-btn ${isRefreshing ? 'refreshing' : ''}`}
             onClick={(e) => { e.stopPropagation(); handleRefresh(); }}
             disabled={isRefreshing}
-            title="Re-run original query"
+            title={l10n.t("Re-run original query")}
           >
             <RefreshCw size={13} />
           </button>
@@ -1040,7 +1091,7 @@ export function ResultsTable({
       {hasResults && (
         <div className="stats-bar">
           <div className="stat">
-            <span className="stat-label">rows</span>
+            <span className="stat-label">{l10n.t("rows")}</span>
             <span className="stat-value">
               {filteredRowCount < totalRows
                 ? <>{filteredRowCount.toLocaleString()} <span className="stat-total">/ {totalRows.toLocaleString()}</span></>
@@ -1050,25 +1101,21 @@ export function ResultsTable({
           </div>
           <button
             className={`stat stat-clickable ${showColumnsPanel ? 'active' : ''}`}
-            onClick={() => {
-              const newShow = !showColumnsPanel;
-              setShowColumnsPanel(newShow);
-              if (newShow && !summariesLoaded) requestColumnSummaries();
-            }}
-            title="Toggle columns panel"
+            onClick={() => setShowColumnsPanel(!showColumnsPanel)}
+            title={l10n.t("Toggle columns panel")}
           >
-            <span className="stat-label">cols</span>
+            <span className="stat-label">{l10n.t("cols")}</span>
             <span className="stat-value">{columns.length}</span>
           </button>
           {sort.column && (
             <div className="stat">
-              <span className="stat-label">sort</span>
+              <span className="stat-label">{l10n.t("sort")}</span>
               <span className="stat-value">{sort.column} {sort.direction === 'asc' ? '↑' : '↓'}</span>
             </div>
           )}
           {selectionInfo && (
             <div className="stat">
-              <span className="stat-label">selected</span>
+              <span className="stat-label">{l10n.t("selected")}</span>
               <span className="stat-value">{selectionInfo}</span>
             </div>
           )}
@@ -1105,12 +1152,12 @@ export function ResultsTable({
       {!hasResults ? (
         <div className="empty-state">
           <span className="empty-icon">✓</span>
-          <span>Statement executed successfully</span>
+          <span>{l10n.t("Statement executed successfully")}</span>
         </div>
       ) : filteredRowCount === 0 ? (
         <div className="empty-results">
           <div className="table-wrapper">
-            <table>
+            <table className="results-grid">
               <thead>
                 <tr>
                   <RowNumberHeader width={rowNumberWidth} onResize={handleRowNumberResize} />
@@ -1134,7 +1181,12 @@ export function ResultsTable({
           </div>
         </div>
       ) : (
-        <div className="table-wrapper" ref={tableWrapperRef} tabIndex={0}>
+        <div
+          className="table-wrapper"
+          ref={tableWrapperRef}
+          tabIndex={0}
+          data-vscode-context={GRID_CONTEXT_MENU}
+        >
           {filterPopover && (
             <ColumnFilterPopover
               column={filterPopover.column}
@@ -1156,7 +1208,7 @@ export function ResultsTable({
             />
           )}
 
-          <table>
+          <table className="results-grid">
             <thead>
               <tr ref={headerRowRef}>
                 <RowNumberHeader width={rowNumberWidth} onResize={handleRowNumberResize} />
@@ -1174,6 +1226,7 @@ export function ResultsTable({
                       onSort={() => handleSort(col)}
                       onResize={(width) => handleColumnResize(col, width)}
                       onSelect={(e) => handleColumnSelect(idx, e)}
+                      hasStats={!!columnStatsMap[col]}
                       onOpenStats={() => openColumnStats(col)}
                       onOpenFilter={(e) => handleOpenFilterPopover(col, meta.columnTypes[idx] || 'VARCHAR', e)}
                     />
@@ -1226,6 +1279,7 @@ export function ResultsTable({
                         style={columnWidths[col] ? { width: columnWidths[col], minWidth: columnWidths[col], maxWidth: columnWidths[col] } : undefined}
                         onClick={(e) => handleCellClick(index, colIdx, e)}
                         onDoubleClick={() => handleCellDoubleClick(index, colIdx)}
+                        onContextMenu={() => handleCellContextMenu(index, colIdx)}
                       >
                         <CellValue value={row[col]} />
                       </td>
@@ -1249,13 +1303,13 @@ export function ResultsTable({
           <div className="footer-actions">
             <IconButton
               icon={<Copy size={14} />}
-              tooltip={`Copy table (up to ${maxCopyRows.toLocaleString()} rows)`}
+              tooltip={l10n.t("Copy table (up to {0} rows)", maxCopyRows.toLocaleString())}
               onClick={copyFullTable}
               disabled={copyLoading}
               tooltipPosition="top"
             />
             <PopoverMenu trigger={
-              <IconButton icon={<Download size={14} />} tooltip="Export to file">
+              <IconButton icon={<Download size={14} />} tooltip={l10n.t("Export to file")}>
                 <ChevronDown size={12} />
               </IconButton>
             }>
@@ -1265,7 +1319,7 @@ export function ResultsTable({
               <button onClick={() => handleExport('jsonl')}>JSONL</button>
             </PopoverMenu>
             <PopoverMenu trigger={
-              <IconButton icon={<ExternalLink size={14} />} tooltip={`Open in new tab (up to ${maxCopyRows.toLocaleString()} rows)`}>
+              <IconButton icon={<ExternalLink size={14} />} tooltip={l10n.t("Open in new tab (up to {0} rows)", maxCopyRows.toLocaleString())}>
                 <ChevronDown size={12} />
               </IconButton>
             }>
@@ -1349,11 +1403,12 @@ interface ResizableHeaderProps {
   onSort: () => void;
   onResize: (width: number) => void;
   onSelect: (e: React.MouseEvent) => void;
+  hasStats: boolean;
   onOpenStats: () => void;
   onOpenFilter?: (e: React.MouseEvent) => void;
 }
 
-function ResizableHeader({ column, width, isSorted, sortDirection, isSelected, hasFilter, onSort, onResize, onSelect, onOpenStats, onOpenFilter }: ResizableHeaderProps) {
+function ResizableHeader({ column, width, isSorted, sortDirection, isSelected, hasFilter, onSort, onResize, onSelect, hasStats, onOpenStats, onOpenFilter }: ResizableHeaderProps) {
   const thRef = useRef<HTMLTableCellElement>(null);
   const [isResizing, setIsResizing] = useState(false);
 
@@ -1389,20 +1444,20 @@ function ResizableHeader({ column, width, isSorted, sortDirection, isSelected, h
       <div className="th-content">
         <span className="col-name" onClick={onSelect}>{column}</span>
         <div className="th-actions">
-          <CopyButton text={column} title={`Copy "${column}"`} className="th-copy-btn" size={12} />
+          <CopyButton text={column} title={l10n.t("Copy \"{0}\"", column)} className="th-copy-btn" size={12} />
           {onOpenFilter && (
             <button
               className={`header-icon-btn filter-btn ${hasFilter ? 'active' : ''}`}
               onClick={(e) => { e.stopPropagation(); onOpenFilter(e); }}
-              title={`Filter by ${column}`}
+              title={l10n.t("Filter by {0}", column)}
             >
               <Filter size={12} />
             </button>
           )}
-          <button className="header-icon-btn stats-btn" onClick={(e) => { e.stopPropagation(); onOpenStats(); }} title={`View stats for ${column}`}>
+          <button className="header-icon-btn stats-btn" onClick={(e) => { e.stopPropagation(); onOpenStats(); }} title={hasStats ? l10n.t("View stats for {0}", column) : l10n.t("Generate stats for {0}", column)}>
             <BarChart2 size={12} />
           </button>
-          <button className={`header-icon-btn sort-btn ${isSorted ? 'active' : ''}`} onClick={(e) => { e.stopPropagation(); onSort(); }} title={`Sort by ${column}`}>
+          <button className={`header-icon-btn sort-btn ${isSorted ? 'active' : ''}`} onClick={(e) => { e.stopPropagation(); onSort(); }} title={l10n.t("Sort by {0}", column)}>
             {isSorted ? (sortDirection === 'asc' ? <ArrowUp size={12} /> : <ArrowDown size={12} />) : <ChevronsUpDown size={12} />}
           </button>
         </div>
@@ -1536,7 +1591,7 @@ function CellExpansionModal({
           onKeyDown={handleKeyDown}
           spellCheck={false}
           disabled={isSaving}
-          placeholder="(empty = NULL)"
+          placeholder={l10n.t("(empty = NULL)")}
         />
       ) : isJson ? (
         <pre className="modal-content modal-json"><JsonSyntaxHighlight json={displayText} /></pre>

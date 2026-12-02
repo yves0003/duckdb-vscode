@@ -1,5 +1,6 @@
 import React from 'react';
 import { X, Filter, Play, Pause, Plus } from 'lucide-react';
+import { l10n } from '../l10n';
 
 // ============================================================================
 // FILTER TYPES
@@ -36,14 +37,14 @@ const OPERATOR_LABELS: Record<FilterOperator, string> = {
   'gte': '≥',
   'lt': '<',
   'lte': '≤',
-  'contains': 'contains',
-  'starts_with': 'starts with',
-  'ends_with': 'ends with',
-  'in': 'in',
-  'not_in': 'not in',
-  'between': 'between',
-  'is_null': 'is null',
-  'is_not_null': 'is not null',
+  'contains': l10n.t('contains'),
+  'starts_with': l10n.t('starts with'),
+  'ends_with': l10n.t('ends with'),
+  'in': l10n.t('in'),
+  'not_in': l10n.t('not in'),
+  'between': l10n.t('between'),
+  'is_null': l10n.t('is null'),
+  'is_not_null': l10n.t('is not null'),
 };
 
 export function formatFilterValue(filter: ColumnFilter): string {
@@ -58,7 +59,7 @@ export function formatFilterValue(filter: ColumnFilter): string {
     if (values.length <= 3) {
       return `${OPERATOR_LABELS[operator]} (${values.join(', ')})`;
     }
-    return `${OPERATOR_LABELS[operator]} (${values.length} values)`;
+    return `${OPERATOR_LABELS[operator]} (${l10n.t('{0} values', values.length)})`;
   }
   
   if (operator === 'between') {
@@ -165,7 +166,7 @@ export function FilterBar({
       <div className="filter-bar collapsed">
         <button className="filter-add-btn" onClick={onAddFilter}>
           <Filter size={14} />
-          <span>Add Filter</span>
+          <span>{l10n.t("Add Filter")}</span>
         </button>
       </div>
     );
@@ -185,7 +186,7 @@ export function FilterBar({
               <button 
                 className="filter-chip-remove" 
                 onClick={() => onRemoveFilter(filter.id)}
-                title="Remove filter"
+                title={l10n.t("Remove filter")}
               >
                 <X size={12} />
               </button>
@@ -203,14 +204,14 @@ export function FilterBar({
         <button 
           className={`filter-pause-btn ${isPaused ? 'paused' : ''}`}
           onClick={onTogglePause}
-          title={isPaused ? 'Resume filters' : 'Pause filters'}
+          title={isPaused ? l10n.t("Resume filters") : l10n.t("Pause filters")}
         >
           {isPaused ? <Play size={14} /> : <Pause size={14} />}
         </button>
         
         {/* Clear all */}
-        <button className="filter-clear-btn" onClick={onClearAll} title="Clear all filters">
-          Clear
+        <button className="filter-clear-btn" onClick={onClearAll} title={l10n.t("Clear all filters")}>
+          {l10n.t("Clear")}
         </button>
       </div>
     </div>

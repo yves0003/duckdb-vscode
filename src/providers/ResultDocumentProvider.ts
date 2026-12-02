@@ -65,11 +65,11 @@ export class ResultDocumentProvider
   // ── TextDocumentContentProvider ──────────────────────────────────────
 
   provideTextDocumentContent(_uri: vscode.Uri): string {
-    if (!this._content) return "No result data available.";
+    if (!this._content) return vscode.l10n.t("No result data available.");
 
     // Error string
     if (typeof this._content === "string") {
-      return `  Error\n${"─".repeat(40)}\n${this._content}`;
+      return `  ${vscode.l10n.t("Error")}\n${"─".repeat(40)}\n${this._content}`;
     }
 
     const maxRows = getMaxPeekRows();
@@ -112,7 +112,9 @@ function formatResultAsText(cached: CachedResult, maxRows: number): string {
   // Non-result statements (DDL/DML)
   if (!meta.hasResults || meta.columns.length === 0) {
     lines.push(`  ${sqlLine}`);
-    lines.push(`  executed in ${meta.executionTime.toFixed(1)}ms`);
+    lines.push(
+      "  " + vscode.l10n.t("executed in {0}ms", meta.executionTime.toFixed(1))
+    );
     return lines.join("\n");
   }
 
@@ -166,10 +168,18 @@ function formatResultAsText(cached: CachedResult, maxRows: number): string {
   lines.push(titleSeparator);
   if (truncated) {
     lines.push(
-      ` Showing ${maxRows} of ${meta.totalRows} rows  ·  Open full results for pagination, sorting, and filtering`
+      " " +
+        vscode.l10n.t(
+          "Showing {0} of {1} rows  ·  Open full results for pagination, sorting, and filtering",
+          maxRows,
+          meta.totalRows
+        )
     );
   } else {
-    lines.push(` ${meta.totalRows} rows × ${columns.length} columns`);
+    lines.push(
+      " " +
+        vscode.l10n.t("{0} rows × {1} columns", meta.totalRows, columns.length)
+    );
   }
 
   return lines.join("\n");

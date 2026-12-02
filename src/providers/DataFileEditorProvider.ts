@@ -126,6 +126,13 @@ export class DataFileEditorProvider
         const fmt = writableFormats[fileType];
         return fmt ? { path: filePath, format: fmt } : null;
       },
+
+      // Parquet is columnar with row-group metadata, so pages can be read
+      // straight from the file. Text formats must be copied: reaching a deep
+      // OFFSET would re-parse everything before it.
+      getDirectReadPath() {
+        return isParquet ? filePath : null;
+      },
     };
 
     setupOverviewWebview(webviewPanel, this.context, source, {
@@ -292,7 +299,7 @@ export class DataFileEditorProvider
  */
 function getAutoLoadOptions(): { limit?: number } | undefined {
   const cfg = vscode.workspace.getConfiguration("f4dataprqt");
-  const mode = cfg.get<string>("fileViewer.openMode", "schema");
+  const mode = cfg.get<string>("fileViewer.openMode", "data");
   if (mode !== "data") return undefined;
   const limit = cfg.get<number>("fileViewer.openRowLimit", 0);
   return { limit: limit > 0 ? limit : undefined };
@@ -319,7 +326,7 @@ const FILE_TYPE_ASSOCIATIONS: Array<{
   {
     setting: "fileViewer.csv",
     patterns: ["*.csv", "*.tsv"],
-    defaultEnabled: true,
+    defaultEnabled: false,
   },
   {
     setting: "fileViewer.json",
@@ -331,7 +338,7 @@ const FILE_TYPE_ASSOCIATIONS: Array<{
   {
     setting: "fileViewer.excel",
     patterns: ["*.xlsx"],
-    defaultEnabled: true,
+    defaultEnabled: false,
   },
 ];
 

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Copy, Check, X } from 'lucide-react';
 import { IconButton } from './IconButton';
+import { l10n } from '../l10n';
 
 export interface ModalAction {
   icon: React.ReactNode;
@@ -56,7 +57,7 @@ export function Modal({ title, onClose, onCopy, copyLabel = 'Copy', hint, size, 
             ))}
             <IconButton
               icon={<X size={14} />}
-              tooltip="Close (Esc)"
+              tooltip={l10n.t("Close (Esc)")}
               onClick={onClose}
               className="modal-close"
             />

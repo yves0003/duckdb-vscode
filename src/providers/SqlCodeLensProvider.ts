@@ -113,7 +113,7 @@ export class SqlCodeLensProvider implements vscode.CodeLensProvider {
         new vscode.CodeLens(topRange, {
           title: `$(database) ${displayName}`,
           command: "f4dataprqt.selectDatabase",
-          tooltip: "Click to switch database",
+          tooltip: vscode.l10n.t("Click to switch database"),
         })
       );
 
@@ -121,17 +121,17 @@ export class SqlCodeLensProvider implements vscode.CodeLensProvider {
       if (isRunningAll) {
         lenses.push(
           new vscode.CodeLens(topRange, {
-            title: "$(loading~spin) Running…",
+            title: vscode.l10n.t("$(loading~spin) Running…"),
             command: "",
-            tooltip: "Query is executing…",
+            tooltip: vscode.l10n.t("Query is executing…"),
           })
         );
       } else {
         lenses.push(
           new vscode.CodeLens(topRange, {
-            title: "$(play) Run All",
+            title: vscode.l10n.t("$(play) Run All"),
             command: "f4dataprqt.executeQuery",
-            tooltip: "Execute all SQL statements in this file",
+            tooltip: vscode.l10n.t("Execute all SQL statements in this file"),
           })
         );
       }
@@ -157,19 +157,19 @@ export class SqlCodeLensProvider implements vscode.CodeLensProvider {
         if (stmtRunning) {
           lenses.push(
             new vscode.CodeLens(range, {
-              title: `$(loading~spin) Running…`,
+              title: vscode.l10n.t("$(loading~spin) Running…"),
               command: "",
-              tooltip: "Statement is executing…",
+              tooltip: vscode.l10n.t("Statement is executing…"),
             })
           );
         } else {
           const preview = getStatementPreview(stmt.sql);
           lenses.push(
             new vscode.CodeLens(range, {
-              title: `$(play) Run Statement`,
+              title: vscode.l10n.t("$(play) Run Statement"),
               command: "f4dataprqt.runStatement",
               arguments: [document.uri, stmt.startOffset, stmt.endOffset],
-              tooltip: `Execute: ${preview}`,
+              tooltip: vscode.l10n.t("Execute: {0}", preview),
             })
           );
         }
@@ -179,7 +179,7 @@ export class SqlCodeLensProvider implements vscode.CodeLensProvider {
       if (!stmtRunning) {
         lenses.push(
           new vscode.CodeLens(range, {
-            title: `$(eye) Peek`,
+            title: vscode.l10n.t("$(eye) Peek"),
             command: "f4dataprqt.peekResults",
             arguments: [
               document.uri,
@@ -187,7 +187,7 @@ export class SqlCodeLensProvider implements vscode.CodeLensProvider {
               stmt.endOffset,
               stmt.endLine,
             ],
-            tooltip: "Run and preview results inline",
+            tooltip: vscode.l10n.t("Run and preview results inline"),
           })
         );
       }
@@ -211,7 +211,7 @@ export class SqlCodeLensProvider implements vscode.CodeLensProvider {
                 stmt.endOffset,
                 stmt.endLine,
               ],
-              tooltip: "Click to peek results",
+              tooltip: vscode.l10n.t("Click to peek results"),
             })
           );
         }

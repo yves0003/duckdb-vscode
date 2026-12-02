@@ -801,6 +801,18 @@ th {
   position: relative;
 }
 
+/* Light vertical separators between columns of the results grid.
+   Defined before th.resizing and .virt-spacer so those still override. */
+.results-grid th,
+.results-grid td {
+  border-right: 1px solid var(--border);
+}
+
+.results-grid th:last-child,
+.results-grid td:last-child {
+  border-right: none;
+}
+
 th:hover {
   background: var(--bg-hover);
 }
@@ -920,7 +932,8 @@ th.resizing .resize-handle {
   background: var(--accent-yellow);
 }
 
-th.resizing {
+th.resizing,
+.results-grid th.resizing:last-child {
   border-right: 2px solid var(--accent-yellow);
 }
 
@@ -1809,6 +1822,20 @@ button.stat-clickable.active .stat-value {
   border-bottom: 1px solid var(--border);
   background: var(--bg-surface);
   gap: var(--space-sm);
+}
+
+.columns-generate-stats {
+  padding: var(--space-sm) var(--space-md);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-surface);
+}
+
+.columns-generate-stats .btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  white-space: nowrap;
 }
 
 .columns-search-icon {

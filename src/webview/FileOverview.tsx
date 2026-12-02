@@ -5,7 +5,7 @@ import { formatCount } from './utils/format';
 import {
   ChevronDown, ChevronRight, Play, FileText,
   CheckSquare, Square, Minus,
-  Search, X, Database, Eye, Tag, ArrowLeft,
+  Search, X, Database, Eye, Tag, ArrowLeft, BarChart2,
 } from 'lucide-react';
 import { Modal } from './ui/Modal';
 import { SqlPreview } from './ui/SqlHighlight';
@@ -16,6 +16,7 @@ import { ColumnDetails } from './ui/ColumnDetails';
 import { Toggle } from './ui/Toggle';
 import { getTypeIcon } from './utils/typeIcons';
 import './styles.css';
+import { l10n } from './l10n';
 
 // Get VS Code API (exposed globally from index.tsx)
 function getVscodeApi() {
@@ -68,9 +69,10 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
   const [filterText, setFilterText] = useState('');
   const [hideNullColumns, setHideNullColumns] = useState(false);
 
-  // Summaries (auto-loaded from SUMMARIZE)
+  // Summaries (SUMMARIZE over the whole source — on demand, it scans every row)
   const [summaries, setSummaries] = useState<ColumnSummary[]>([]);
-  const [summariesLoading, setSummariesLoading] = useState(true);
+  const [summariesLoading, setSummariesLoading] = useState(false);
+  const [summariesLoaded, setSummariesLoaded] = useState(false);
 
   // Parquet key-value metadata
   const kvMetadata = (metadata.sourceKind === 'file' && metadata.kvMetadata) || [];
@@ -82,10 +84,9 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
   const [loadingStatsColumn, setLoadingStatsColumn] = useState<string | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
 
-  // Auto-request summaries on mount
-  useEffect(() => {
-    const vscode = getVscodeApi();
-    vscode.postMessage({ type: 'requestFileSummaries' });
+  const generateSummaries = useCallback(() => {
+    setSummariesLoading(true);
+    getVscodeApi().postMessage({ type: 'requestFileSummaries' });
   }, []);
 
   // Listen for summary and stats responses
@@ -95,6 +96,7 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
       if (message.type === 'fileSummaries') {
         setSummaries(message.data || []);
         setSummariesLoading(false);
+        setSummariesLoaded(true);
       } else if (message.type === 'fileColumnStats') {
         if (message.data) {
           setColumnStatsMap(prev => ({
@@ -273,7 +275,7 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
         <div className="back-to-overview">
           <button className="btn" onClick={onBackToContainer}>
             <ArrowLeft size={12} />
-            All Sheets
+            {l10n.t("All Sheets")}
           </button>
         </div>
       )}
@@ -300,11 +302,11 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
             </>
           )}
           <span className="file-overview-stat">
-            {rowCount.toLocaleString()} rows
+            {l10n.t("{0} rows", rowCount.toLocaleString())}
           </span>
           <span className="file-overview-stat-sep">·</span>
           <span className="file-overview-stat">
-            {columns.length} columns
+            {l10n.t("{0} columns", columns.length)}
           </span>
           {isFile && (
             <>
@@ -320,10 +322,10 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
               <button
                 className="file-overview-stat file-overview-stat-link"
                 onClick={() => setShowKvModal(true)}
-                title="View file metadata"
+                title={l10n.t("View file metadata")}
               >
                 <Tag size={11} />
-                {kvMetadata.length} metadata
+                {l10n.t("{0} metadata", kvMetadata.length)}
               </button>
             </>
           )}
@@ -333,13 +335,13 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
       {/* Parquet key-value metadata modal */}
       {showKvModal && (
         <Modal
-          title="File Metadata"
+          title={l10n.t("File Metadata")}
           onClose={() => setShowKvModal(false)}
           onCopy={() => {
             const text = kvMetadata.map(kv => `${kv.key}\t${kv.value}`).join('\n');
             navigator.clipboard.writeText(text);
           }}
-          copyLabel="Copy all"
+          copyLabel={l10n.t("Copy all")}
           size={`${kvMetadata.length} entries`}
           className="kv-metadata-modal"
         >
@@ -347,8 +349,8 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
             <table className="file-overview-schema-table kv-metadata-table">
               <thead>
                 <tr>
-                  <th>Key</th>
-                  <th>Value</th>
+                  <th>{l10n.t("Key")}</th>
+                  <th>{l10n.t("Value")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -357,13 +359,13 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
                     <td className="kv-metadata-key">
                       <span className="file-overview-schema-name-inner">
                         {kv.key}
-                        <CopyButton text={kv.key} title={`Copy key`} className="file-overview-copy-btn" size={12} />
+                        <CopyButton text={kv.key} title={l10n.t("Copy key")} className="file-overview-copy-btn" size={12} />
                       </span>
                     </td>
                     <td className="kv-metadata-value">
                       <span className="file-overview-schema-name-inner">
                         <span className="kv-metadata-value-text">{kv.value}</span>
-                        <CopyButton text={kv.value} title={`Copy value`} className="file-overview-copy-btn" size={12} />
+                        <CopyButton text={kv.value} title={l10n.t("Copy value")} className="file-overview-copy-btn" size={12} />
                       </span>
                     </td>
                   </tr>
@@ -385,10 +387,10 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
                   className="btn btn-primary"
                   onClick={() => handleQueryFile(defaultOption.value)}
                   disabled={noneSelected}
-                  title={noneSelected ? 'Select at least one column' : `Select top ${defaultOption.label} rows`}
+                  title={noneSelected ? l10n.t("Select at least one column") : l10n.t("Select top {0} rows", defaultOption.label)}
                 >
                   <Play size={12} />
-                  Select Top {defaultOption.label}
+                  {l10n.t("Select Top {0}", defaultOption.label)}
                 </button>
                 <button
                   className="btn btn-primary file-overview-dropdown-toggle"
@@ -405,7 +407,7 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
                         className="file-overview-dropdown-item"
                         onClick={() => handleQueryFile(opt.value)}
                       >
-                        Top {opt.label}
+                        {l10n.t("Top {0}", opt.label)}
                       </button>
                     ))}
                     <div className="file-overview-dropdown-sep" />
@@ -413,7 +415,7 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
                       className="file-overview-dropdown-item file-overview-dropdown-item-all"
                       onClick={() => handleQueryFile()}
                     >
-                      All Rows ({formatCount(rowCount)})
+                      {l10n.t("All Rows ({0})", formatCount(rowCount))}
                     </button>
                   </div>
                 )}
@@ -423,15 +425,26 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
                 className="btn btn-primary"
                 onClick={() => handleQueryFile()}
                 disabled={noneSelected}
-                title={noneSelected ? 'Select at least one column' : `Select all ${rowCount.toLocaleString()} rows`}
+                title={noneSelected ? l10n.t("Select at least one column") : l10n.t("Select all {0} rows", rowCount.toLocaleString())}
               >
                 <Play size={12} />
-                Select All ({formatCount(rowCount)})
+                {l10n.t("Select All ({0})", formatCount(rowCount))}
               </button>
             )}
           </div>
         </div>
 
+        {!summariesLoaded && (
+          <button
+            className="btn"
+            onClick={generateSummaries}
+            disabled={summariesLoading}
+            title={l10n.t("Compute unique count and null % for every column (scans the whole source)")}
+          >
+            <BarChart2 size={12} />
+            {summariesLoading ? l10n.t('Generating stats…') : l10n.t('Generate stats for all columns')}
+          </button>
+        )}
       </div>
 
       {/* SQL Preview — clickable, matches ResultsTable query header */}
@@ -439,7 +452,7 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
         <code
           className="query-sql"
           onClick={() => setShowSqlModal(true)}
-          title="Click to view full SQL"
+          title={l10n.t("Click to view full SQL")}
         >
           <SqlPreview sql={sqlPreview} />
         </code>
@@ -453,7 +466,7 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
           onClose={() => setShowSqlModal(false)}
           onCopy={handleCopySql}
           onOpenInEditor={handleOpenAsSql}
-          title="SQL Preview"
+          title={l10n.t("SQL Preview")}
         />
       )}
 
@@ -463,7 +476,7 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
         <input
           type="text"
           className="input-base columns-search-input"
-          placeholder="Filter columns..."
+          placeholder={l10n.t("Filter columns...")}
           value={filterText}
           onChange={(e) => setFilterText(e.target.value)}
         />
@@ -471,7 +484,7 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
           <button
             className="columns-search-clear"
             onClick={() => setFilterText('')}
-            title="Clear filter"
+            title={l10n.t("Clear filter")}
           >
             <X size={14} />
           </button>
@@ -480,7 +493,7 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
           <Toggle
             checked={!hideNullColumns}
             onChange={(checked) => handleToggleHideNulls(!checked)}
-            label="Empty"
+            label={l10n.t("Empty")}
           />
         )}
       </div>
@@ -494,7 +507,7 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
                 <button
                   className="file-overview-checkbox-btn"
                   onClick={toggleAll}
-                  title={allSelected ? 'Deselect all' : 'Select all'}
+                  title={allSelected ? l10n.t("Deselect all") : l10n.t("Select all")}
                 >
                   {allSelected ? <CheckSquare size={14} /> : noneSelected ? <Square size={14} /> : <Minus size={14} />}
                 </button>
@@ -505,7 +518,7 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
                   ? `${filteredColumns.length}/${columns.length} Columns`
                   : 'Column'}
               </th>
-              <th className="file-overview-schema-type">Type</th>
+              <th className="file-overview-schema-type">{l10n.t("Type")}</th>
               <th className="file-overview-schema-unique">
                 {summariesLoading ? <div className="loading-spinner small" /> : 'Unique'}
               </th>
@@ -545,7 +558,7 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
                         <span><FuzzyHighlight text={col.name} indices={fuzzyPositions.get(col.name) ?? EMPTY_POSITIONS} /></span>
                         <CopyButton
                           text={col.name}
-                          title={`Copy "${col.name}"`}
+                          title={l10n.t("Copy \"{0}\"", col.name)}
                           className="file-overview-copy-btn"
                           size={12}
                         />
@@ -579,7 +592,7 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
                           {isStatsLoading ? (
                             <div className="column-details-loading">
                               <div className="loading-spinner small" />
-                              <span>Loading statistics...</span>
+                              <span>{l10n.t("Loading statistics...")}</span>
                             </div>
                           ) : statsError && !stats ? (
                             <div className="column-details-error">
@@ -591,7 +604,7 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
                           ) : (
                             <div className="column-details-loading">
                               <div className="loading-spinner small" />
-                              <span>Loading statistics...</span>
+                              <span>{l10n.t("Loading statistics...")}</span>
                             </div>
                           )}
                         </div>

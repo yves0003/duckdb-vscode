@@ -3,6 +3,7 @@ import { ExternalLink } from 'lucide-react';
 import { Modal, ModalAction } from './Modal';
 import { SqlSyntaxHighlight } from './SqlHighlight';
 import { Toggle } from './Toggle';
+import { l10n } from '../l10n';
 
 export interface SqlModalProps {
   /** The source / un-augmented query as the user authored it. */
@@ -55,7 +56,7 @@ export function SqlModal({
   if (onOpenInEditor) {
     actions.push({
       icon: <ExternalLink size={14} />,
-      label: 'Open in Editor',
+      label: l10n.t('Open in Editor'),
       onClick: () => onOpenInEditor(displayedSql),
     });
   }
@@ -68,14 +69,14 @@ export function SqlModal({
       size={`${displayedSql.length.toLocaleString()} chars`}
       className="sql-modal"
       actions={actions.length > 0 ? actions : undefined}
-      hint="Press Esc to close"
+      hint={l10n.t("Press Esc to close")}
     >
       {hasFiltered && (
         <div className="sql-modal-toggle-bar">
           <Toggle
             checked={showFiltered}
             onChange={setShowFiltered}
-            label="Apply filters & sort"
+            label={l10n.t("Apply filters & sort")}
           />
         </div>
       )}

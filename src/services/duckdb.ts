@@ -21,6 +21,25 @@ export interface QueryCacheMeta {
 }
 
 /**
+ * A cache read straight from a Parquet file (see openParquetDirect).
+ */
+interface DirectSource {
+  /** `read_parquet(..., file_row_number = true)` */
+  relation: string;
+  /** Visible columns, excluding file_row_number */
+  columnList: string;
+  /** Row cap as a file_row_number predicate, or "" */
+  rowFilter: string;
+  totalRows: number;
+  /** Row-number index for the current filter/sort, if any */
+  index?: {
+    key: string;
+    table: string;
+    ready: Promise<{ table: string; count: number }>;
+  };
+}
+
+/**
  * A page of rows from a cached query
  */
 export interface PageData {
@@ -324,6 +343,8 @@ export class DuckDBService {
   private connection: DuckDBConnection | null = null;
   private cacheCounter = 0;
   private activeCaches: Set<string> = new Set();
+  /** Caches that are views over a Parquet file rather than temp tables. */
+  private directSources: Map<string, DirectSource> = new Map();
   /**
    * Path to the temp/spill directory we created for this process.
    * Set only when we created it ourselves (not when the user supplied one).
@@ -584,6 +605,240 @@ export class DuckDBService {
   }
 
   /**
+   * Open a Parquet file for browsing without copying it.
+   *
+   * The cache id names a TEMP VIEW over the file, so stats, distinct values,
+   * SUMMARIZE, export and copy work on it unchanged. Pages are read straight
+   * from the file (see fetchDirectPage). Rows carry no `__rowid`, so they
+   * cannot be edited — callers use executeQuery when editing is enabled.
+   */
+  async openParquetDirect(
+    filePath: string,
+    sql: string,
+    pageSize: number,
+    columns?: string[],
+    limit?: number
+  ): Promise<MultiQueryResultWithPages> {
+    await this.initialize();
+    if (!this.connection) {
+      throw new Error("DuckDB connection not available");
+    }
+
+    const startTime = performance.now();
+    const cacheId = this.generateCacheId();
+    const relation = `read_parquet('${filePath.replace(
+      /'/g,
+      "''"
+    )}', file_row_number = true)`;
+    const columnList =
+      columns && columns.length > 0
+        ? columns.map((c) => `"${c.replace(/"/g, '""')}"`).join(", ")
+        : "* EXCLUDE (file_row_number)";
+    // file_row_number follows file order, so this matches `LIMIT n`.
+    const rowFilter = limit ? `file_row_number < ${Math.floor(limit)}` : "";
+
+    try {
+      await this.connection.run(
+        `CREATE TEMP VIEW "${cacheId}" AS SELECT ${columnList} FROM ${relation}${
+          rowFilter ? ` WHERE ${rowFilter}` : ""
+        }`
+      );
+      this.activeCaches.add(cacheId);
+
+      // Parquet keeps row counts in its footer, so this does not scan.
+      const countResult = await this.connection.runAndReadAll(
+        `SELECT COUNT(*) as cnt FROM "${cacheId}"`
+      );
+      const totalRows = Number(countResult.getRowObjectsJS()[0].cnt);
+
+      const schemaResult = await this.connection.runAndReadAll(
+        `DESCRIBE "${cacheId}"`
+      );
+      const schemaRows = schemaResult.getRowObjectsJS();
+
+      this.directSources.set(cacheId, {
+        relation,
+        columnList,
+        rowFilter,
+        totalRows,
+      });
+
+      const page = await this.fetchPage(cacheId, 0, pageSize);
+      const executionTime = performance.now() - startTime;
+      return {
+        statements: [
+          {
+            meta: {
+              cacheId,
+              sql,
+              statementIndex: 0,
+              columns: schemaRows.map((r) => String(r.column_name)),
+              columnTypes: schemaRows.map((r) => String(r.column_type)),
+              totalRows,
+              executionTime,
+              hasResults: true,
+            },
+            page,
+          },
+        ],
+        totalExecutionTime: executionTime,
+      };
+    } catch (err) {
+      await this.dropCache(cacheId);
+      throw err;
+    }
+  }
+
+  /**
+   * Fetch a page of a direct Parquet source.
+   *
+   * Without filter or sort, pages are plain LIMIT/OFFSET reads of the file.
+   * Otherwise a row-number index (matching rows, in display order) is built
+   * once per filter/sort combination, and each page fetches its rows from
+   * the file by row number. Sorting only the key column plus row number is
+   * far cheaper than sorting full rows of a wide file.
+   */
+  private async fetchDirectPage(
+    cacheId: string,
+    direct: DirectSource,
+    offset: number,
+    pageSize: number,
+    sortColumn?: string,
+    sortDirection?: "asc" | "desc",
+    whereClause?: string
+  ): Promise<PageData> {
+    if (!this.connection) {
+      throw new Error("DuckDB connection not available");
+    }
+
+    let rows: Record<string, unknown>[];
+    let totalRows: number;
+
+    if (!sortColumn && !(whereClause && whereClause.trim())) {
+      const reader = await this.connection.runAndReadAll(
+        `SELECT * FROM "${cacheId}" LIMIT ${pageSize} OFFSET ${offset}`
+      );
+      const columns = reader.columnNames();
+      rows = reader
+        .getRowObjectsJS()
+        .map((row) => serializeRow(row as Record<string, unknown>, columns));
+      totalRows = direct.totalRows;
+    } else {
+      const index = await this.ensureDirectIndex(
+        cacheId,
+        direct,
+        sortColumn,
+        sortDirection,
+        whereClause
+      );
+      totalRows = index.count;
+
+      const idReader = await this.connection.runAndReadAll(
+        `SELECT r FROM "${index.table}" LIMIT ${pageSize} OFFSET ${offset}`
+      );
+      const ids = idReader.getRowObjectsJS().map((row) => Number(row.r));
+
+      if (ids.length === 0) {
+        rows = [];
+      } else {
+        const reader = await this.connection.runAndReadAll(
+          `SELECT file_row_number AS __frn, ${direct.columnList} FROM ${
+            direct.relation
+          } WHERE file_row_number IN (${ids.join(", ")})`
+        );
+        const columns = reader.columnNames();
+        const byRowNumber = new Map<number, Record<string, unknown>>();
+        for (const raw of reader.getRowObjectsJS()) {
+          const row = serializeRow(raw as Record<string, unknown>, columns);
+          const rowNumber = Number(row.__frn);
+          delete row.__frn;
+          byRowNumber.set(rowNumber, row);
+        }
+        // The IN scan returns file order; restore the index order.
+        rows = ids
+          .map((id) => byRowNumber.get(id))
+          .filter((row): row is Record<string, unknown> => row !== undefined);
+      }
+    }
+
+    return {
+      cacheId,
+      rows,
+      offset,
+      pageSize,
+      totalRows,
+      sortColumn,
+      sortDirection,
+    };
+  }
+
+  /**
+   * Return the row-number index for a filter/sort combination, building it
+   * on first use. Concurrent page requests share the in-flight build; the
+   * previous index is dropped once replaced.
+   */
+  private ensureDirectIndex(
+    cacheId: string,
+    direct: DirectSource,
+    sortColumn?: string,
+    sortDirection?: "asc" | "desc",
+    whereClause?: string
+  ): Promise<{ table: string; count: number }> {
+    const dir = sortDirection === "desc" ? "DESC" : "ASC";
+    // file_row_number as tie-breaker keeps equal keys in a stable order.
+    const order = sortColumn
+      ? `"${sortColumn}" ${dir} NULLS LAST, file_row_number`
+      : "file_row_number";
+    const filters = [
+      direct.rowFilter,
+      whereClause && whereClause.trim() ? `(${whereClause})` : "",
+    ].filter(Boolean);
+    const where = filters.length > 0 ? ` WHERE ${filters.join(" AND ")}` : "";
+    const key = `${order}|${where}`;
+
+    if (direct.index && direct.index.key === key) {
+      return direct.index.ready;
+    }
+
+    const previous = direct.index;
+    const table = `${cacheId}_idx${++this.cacheCounter}`;
+    const ready = (async () => {
+      if (!this.connection) {
+        throw new Error("DuckDB connection not available");
+      }
+      await this.connection.run(
+        `CREATE TEMP TABLE "${table}" AS SELECT file_row_number AS r FROM ${direct.relation}${where} ORDER BY ${order}`
+      );
+      const countReader = await this.connection.runAndReadAll(
+        `SELECT COUNT(*) AS cnt FROM "${table}"`
+      );
+      return { table, count: Number(countReader.getRowObjectsJS()[0].cnt) };
+    })();
+    direct.index = { key, table, ready };
+
+    // A failed build (e.g. bad filter) must not stick for later requests.
+    ready.catch(() => {
+      if (direct.index?.table === table) {
+        direct.index = undefined;
+      }
+    });
+    if (previous) {
+      previous.ready
+        .catch(() => undefined)
+        .then(() => this.dropTempTable(previous.table));
+    }
+    return ready;
+  }
+
+  private async dropTempTable(table: string): Promise<void> {
+    try {
+      await this.connection?.run(`DROP TABLE IF EXISTS "${table}"`);
+    } catch {
+      // Ignore errors when dropping
+    }
+  }
+
+  /**
    * Execute a utility statement (SHOW, DESCRIBE, etc.) and return all results
    * These can't be wrapped in CREATE TABLE AS, so no caching/pagination
    */
@@ -691,6 +946,24 @@ export class DuckDBService {
         pageSize,
         totalRows: 0,
       };
+    }
+
+    const direct = this.directSources.get(cacheId);
+    if (direct) {
+      try {
+        return await this.fetchDirectPage(
+          cacheId,
+          direct,
+          offset,
+          pageSize,
+          sortColumn,
+          sortDirection,
+          whereClause
+        );
+      } catch (err) {
+        const error = err as Error;
+        throw new Error(`Failed to fetch page: ${error.message}`);
+      }
     }
 
     try {
@@ -1460,7 +1733,17 @@ export class DuckDBService {
     }
 
     try {
-      await this.connection.run(`DROP TABLE IF EXISTS "${cacheId}"`);
+      const direct = this.directSources.get(cacheId);
+      if (direct) {
+        this.directSources.delete(cacheId);
+        if (direct.index) {
+          await direct.index.ready.catch(() => undefined);
+          await this.dropTempTable(direct.index.table);
+        }
+        await this.connection.run(`DROP VIEW IF EXISTS "${cacheId}"`);
+      } else {
+        await this.connection.run(`DROP TABLE IF EXISTS "${cacheId}"`);
+      }
       this.activeCaches.delete(cacheId);
     } catch {
       // Ignore errors when dropping cache

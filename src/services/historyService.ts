@@ -259,7 +259,7 @@ export class HistoryService {
       } else if (entryDate.getTime() === yesterday.getTime()) {
         groupKey = 'Yesterday';
       } else {
-        groupKey = entryDate.toLocaleDateString('en-US', { 
+        groupKey = entryDate.toLocaleDateString(vscode.env.language, { 
           month: 'short', 
           day: 'numeric',
           year: entryDate.getFullYear() !== today.getFullYear() ? 'numeric' : undefined

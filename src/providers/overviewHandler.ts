@@ -7,6 +7,7 @@
  * each provider only needs to supply a thin DataSource adapter.
  */
 import * as vscode from "vscode";
+import { trackResultsPanel, webviewL10nAttribute } from "../services/resultsPanels";
 import {
   getDuckDBService,
   collectCacheIds,
@@ -66,6 +67,18 @@ export interface OverviewDataSource {
    * results that can't be safely overwritten).
    */
   getWriteBackTarget?(): WriteBackTarget | null;
+
+  /**
+   * Path of a Parquet file that can be browsed without copying it into a
+   * temp table. Null (or absent) for every other source.
+   */
+  getDirectReadPath?(): string | null;
+}
+
+/** Columns and row cap the user picked for loading a source. */
+interface SourceSelection {
+  columns?: string[];
+  limit?: number;
 }
 
 // ============================================================================
@@ -90,6 +103,16 @@ export interface OverviewWebviewOptions {
  * Configure a webview panel for the overview UI and wire up all message
  * handlers. Returns a Disposable that cleans up DuckDB caches.
  */
+/**
+ * Cell editing writes the whole file back on every save, so it is opt-in.
+ * Read on each use so a settings change applies on the next load.
+ */
+function isEditingEnabled(): boolean {
+  return vscode.workspace
+    .getConfiguration("f4dataprqt")
+    .get<boolean>("fileViewer.enableEditing", false);
+}
+
 export function setupOverviewWebview(
   panel: vscode.WebviewPanel,
   context: vscode.ExtensionContext,
@@ -110,6 +133,9 @@ export function setupOverviewWebview(
   // Used so "refresh" re-runs the last query rather than dropping back to
   // the schema overview.
   let lastQuerySql: string | undefined;
+  // Selection behind lastQuerySql when it loads the source itself, so
+  // "refresh" can read a Parquet file directly again.
+  let lastSelection: SourceSelection | undefined;
   /**
    * Whether the current cache reflects the *full, unmodified* source — only
    * then is it safe to write cell edits back to the source file. Set true
@@ -139,6 +165,7 @@ export function setupOverviewWebview(
     vscode.Uri.joinPath(context.extensionUri, "out", "webview", "results.js")
   );
   panel.webview.html = getWebviewHtml(scriptUri);
+  trackResultsPanel(panel);
 
   // Clean up DuckDB caches and any ad-hoc editor links when the editor closes
   panel.onDidDispose(() => {
@@ -164,7 +191,7 @@ export function setupOverviewWebview(
   // ------------------------------------------------------------------
   async function sendMetadata(opts: { silent?: boolean } = {}): Promise<void> {
     try {
-      if (!opts.silent) sendLoadingStatus("Fetching schema…");
+      if (!opts.silent) sendLoadingStatus(vscode.l10n.t("Fetching schema…"));
       const metadata = await source.getMetadata();
       panel.webview.postMessage({
         type: "fileMetadata",
@@ -189,18 +216,35 @@ export function setupOverviewWebview(
   // `editable` controls whether cell edits get persisted back to the
   // source — only true for unbounded SELECT * loads where the cache
   // is a faithful copy of the source.
+  // `selection` marks a load of the source itself: Parquet files are then
+  // read directly instead of being copied, unless editing needs the copy.
   // ------------------------------------------------------------------
   async function runQuery(
     querySql: string,
     status: string,
-    opts: { editable?: boolean } = {}
+    opts: { editable?: boolean; selection?: SourceSelection } = {}
   ): Promise<void> {
     try {
-      sendLoadingStatus(status);
+      const selection = opts.selection;
+      const directPath =
+        selection && !isEditingEnabled()
+          ? source.getDirectReadPath?.() ?? null
+          : null;
+      sendLoadingStatus(directPath ? vscode.l10n.t("Opening file…") : status);
       resetCaches();
       lastQuerySql = querySql;
-      cacheIsFullSource = !!opts.editable;
-      const result = await db.executeQuery(querySql, pageSize);
+      lastSelection = selection;
+      cacheIsFullSource = !!opts.editable && !directPath;
+      const result =
+        directPath && selection
+          ? await db.openParquetDirect(
+              directPath,
+              querySql,
+              pageSize,
+              selection.columns,
+              selection.limit
+            )
+          : await db.executeQuery(querySql, pageSize);
       cacheIds = collectCacheIds(result);
       const writeTarget = source.getWriteBackTarget?.() ?? null;
       panel.webview.postMessage({
@@ -208,7 +252,8 @@ export function setupOverviewWebview(
         data: result,
         pageSize,
         maxCopyRows,
-        editable: cacheIsFullSource && writeTarget !== null,
+        editable:
+          isEditingEnabled() && cacheIsFullSource && writeTarget !== null,
       });
     } catch (error) {
       panel.webview.postMessage({
@@ -243,6 +288,7 @@ export function setupOverviewWebview(
     cacheIds = collectCacheIds(result);
     // So the panel's "Refresh" re-runs the edited query, not the source view.
     lastQuerySql = result.statements.map((s) => s.meta.sql).join(";\n");
+    lastSelection = undefined;
     // Ad-hoc / derived results are never safe to write back to the source.
     cacheIsFullSource = false;
     // Surface the panel but keep focus on the editor the user ran from.
@@ -286,11 +332,12 @@ export function setupOverviewWebview(
           const limit =
             autoLoad.limit && autoLoad.limit > 0 ? autoLoad.limit : undefined;
           const status = limit
-            ? `Loading first ${limit.toLocaleString()} rows…`
-            : "Materializing results…";
+            ? vscode.l10n.t("Loading first {0} rows…", limit.toLocaleString())
+            : vscode.l10n.t("Materializing results…");
           // Editable only when the cache is the full unbounded source.
           await runQuery(source.buildSelectSql(undefined, limit), status, {
             editable: !limit,
+            selection: { limit },
           });
         } else {
           await sendMetadata();
@@ -302,7 +349,10 @@ export function setupOverviewWebview(
         // Editable only when the user picks "All rows" with no projection.
         const editable =
           (!message.columns || message.columns.length === 0) && !message.limit;
-        await runQuery(querySql, "Running query…", { editable });
+        await runQuery(querySql, vscode.l10n.t("Running query…"), {
+          editable,
+          selection: { columns: message.columns, limit: message.limit },
+        });
         break;
       }
 
@@ -326,13 +376,18 @@ export function setupOverviewWebview(
         const { rowId, column, columnType, newValue } = message;
         const target = source.getWriteBackTarget?.() ?? null;
         try {
+          if (!isEditingEnabled()) {
+            throw new Error(
+              vscode.l10n.t("Cell editing is disabled. Enable the f4dataprqt.fileViewer.enableEditing setting and reload the file.")
+            );
+          }
           if (!cacheIsFullSource) {
             throw new Error(
-              "Editing is disabled for derived or limited results. Reload the file with the default view to edit."
+              vscode.l10n.t("Editing is disabled for derived or limited results. Reload the file with the default view to edit.")
             );
           }
           if (!target) {
-            throw new Error("This file format does not support write-back.");
+            throw new Error(vscode.l10n.t("This file format does not support write-back."));
           }
           if (cacheIds.length === 0) throw new Error("No cache to edit");
           const cacheId = cacheIds[0];
@@ -399,7 +454,9 @@ export function setupOverviewWebview(
       case "refreshQuery":
         try {
           if (lastQuerySql) {
-            await runQuery(lastQuerySql, "Refreshing…");
+            await runQuery(lastQuerySql, vscode.l10n.t("Refreshing…"), {
+              selection: lastSelection,
+            });
           } else {
             resetCaches();
             await sendMetadata();
@@ -628,6 +685,7 @@ export function setupMultiTableOverviewWebview(
     vscode.Uri.joinPath(context.extensionUri, "out", "webview", "results.js")
   );
   panel.webview.html = getWebviewHtml(scriptUri);
+  trackResultsPanel(panel);
 
   panel.onDidDispose(() => {
     for (const id of cacheIds) {
@@ -679,7 +737,7 @@ export function setupMultiTableOverviewWebview(
 
   async function sendContainerMetadata(): Promise<void> {
     try {
-      sendLoadingStatus("Discovering sheets…");
+      sendLoadingStatus(vscode.l10n.t("Discovering sheets…"));
       containerMeta = await multiSource.getContainerMetadata();
       panel.webview.postMessage({
         type: "containerMetadata",
@@ -696,7 +754,7 @@ export function setupMultiTableOverviewWebview(
   async function sendTableMetadata(): Promise<void> {
     if (!activeSource) return;
     try {
-      sendLoadingStatus("Fetching schema…");
+      sendLoadingStatus(vscode.l10n.t("Fetching schema…"));
       const metadata = await activeSource.getMetadata();
       panel.webview.postMessage({
         type: "fileMetadata",
@@ -752,7 +810,7 @@ export function setupMultiTableOverviewWebview(
       case "queryFile": {
         if (!activeSource) break;
         try {
-          sendLoadingStatus("Running query…");
+          sendLoadingStatus(vscode.l10n.t("Running query…"));
           resetCaches();
           const querySql = activeSource.buildSelectSql(
             message.columns,
@@ -1006,14 +1064,14 @@ export function setupMultiTableOverviewWebview(
 
 export function getWebviewHtml(scriptUri: vscode.Uri): string {
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${vscode.env.language}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src ${scriptUri.scheme}:;">
   <title>DuckDB Data Viewer</title>
 </head>
-<body>
+<body ${webviewL10nAttribute()}>
   <div id="root"></div>
   <script src="${scriptUri}"></script>
 </body>

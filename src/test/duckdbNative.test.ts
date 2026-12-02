@@ -117,3 +117,123 @@ describe("DuckDBService lifecycle", () => {
     assert.ok(!fs.existsSync(tempDir));
   });
 });
+
+describe("Direct Parquet reads", () => {
+  let service: DuckDBService;
+  let dir: string;
+  let file: string;
+
+  // 2,000 rows in row groups of 300, so pages and the index span several
+  // row groups. k repeats every 1,000 rows to exercise sort tie-breaking.
+  before(async () => {
+    dir = makeTempDir("duckdb-direct");
+    file = path.join(dir, "rows.parquet");
+    service = new DuckDBService();
+    await service.initialize();
+    await service.run(
+      `COPY (SELECT range AS id, (range * 7919) % 1000 AS k,
+        CASE WHEN range % 10 = 0 THEN NULL ELSE 'g' || (range % 5) END AS g
+        FROM range(2000))
+       TO '${file.replace(/'/g, "''")}' (FORMAT PARQUET, ROW_GROUP_SIZE 300)`
+    );
+  });
+
+  after(async () => {
+    await service.close();
+    removeDir(dir);
+  });
+
+  const ids = (rows: Record<string, unknown>[]) => rows.map((r) => Number(r.id));
+
+  async function expectedIds(sql: string): Promise<number[]> {
+    return ids(await service.query(sql.replace("$F", `'${file.replace(/'/g, "''")}'`)));
+  }
+
+  it("opens without copying and pages in file order", async () => {
+    const result = await service.openParquetDirect(file, "SELECT * FROM f", 100);
+    const { meta, page } = result.statements[0];
+    assert.strictEqual(meta.totalRows, 2000);
+    assert.deepStrictEqual(meta.columns, ["id", "k", "g"]);
+    assert.deepStrictEqual(ids(page.rows), [...Array(100).keys()]);
+    assert.ok(!("__rowid" in page.rows[0]), "direct rows must not be editable");
+
+    const deep = await service.fetchPage(meta.cacheId, 1900, 100);
+    assert.deepStrictEqual(ids(deep.rows), [...Array(100).keys()].map((i) => 1900 + i));
+    assert.strictEqual(deep.totalRows, 2000);
+    await service.dropCache(meta.cacheId);
+  });
+
+  it("sorts through the row-number index with stable ties", async () => {
+    const { meta } = (await service.openParquetDirect(file, "q", 100)).statements[0];
+    const expected = await expectedIds(
+      "SELECT id FROM $F ORDER BY k DESC NULLS LAST, id"
+    );
+    for (const offset of [0, 1000, 1950]) {
+      const page = await service.fetchPage(meta.cacheId, offset, 100, "k", "desc");
+      assert.deepStrictEqual(ids(page.rows), expected.slice(offset, offset + 100));
+      assert.strictEqual(page.totalRows, 2000);
+    }
+    await service.dropCache(meta.cacheId);
+  });
+
+  it("applies filters, alone and with a sort", async () => {
+    const { meta } = (await service.openParquetDirect(file, "q", 100)).statements[0];
+    const where = `"g" = 'g3'`;
+    const filtered = await service.fetchPage(meta.cacheId, 0, 1000, undefined, undefined, where);
+    assert.deepStrictEqual(
+      ids(filtered.rows),
+      await expectedIds(`SELECT id FROM $F WHERE ${where} ORDER BY id`)
+    );
+    assert.strictEqual(filtered.totalRows, 400);
+
+    const sorted = await service.fetchPage(meta.cacheId, 100, 100, "k", "asc", where);
+    const expected = await expectedIds(
+      `SELECT id FROM $F WHERE ${where} ORDER BY k ASC NULLS LAST, id`
+    );
+    assert.deepStrictEqual(ids(sorted.rows), expected.slice(100, 200));
+    assert.strictEqual(sorted.totalRows, 400);
+    await service.dropCache(meta.cacheId);
+  });
+
+  it("respects column selection and row cap", async () => {
+    const { meta, page } = (
+      await service.openParquetDirect(file, "q", 100, ["id", "k"], 500)
+    ).statements[0];
+    assert.deepStrictEqual(meta.columns, ["id", "k"]);
+    assert.strictEqual(meta.totalRows, 500);
+    assert.deepStrictEqual(Object.keys(page.rows[0]), ["id", "k"]);
+
+    const sorted = await service.fetchPage(meta.cacheId, 0, 1000, "k", "desc");
+    assert.strictEqual(sorted.totalRows, 500);
+    assert.ok(ids(sorted.rows).every((id) => id < 500));
+    await service.dropCache(meta.cacheId);
+  });
+
+  it("supports stats, distinct values and summaries on the view", async () => {
+    const { meta } = (await service.openParquetDirect(file, "q", 100)).statements[0];
+    const stats = await service.getCacheColumnStats(meta.cacheId, "g");
+    assert.strictEqual(stats.total, 2000);
+    assert.strictEqual(stats.nullCount, 200);
+    const distinct = await service.getColumnDistinctValues(meta.cacheId, "g");
+    assert.strictEqual(distinct.length, 5);
+    const summaries = await service.getCacheColumnSummaries(meta.cacheId);
+    assert.deepStrictEqual(summaries.map((s) => s.name), ["id", "k", "g"]);
+    await service.dropCache(meta.cacheId);
+  });
+
+  it("recovers from a bad filter and drops the view and index", async () => {
+    const { meta } = (await service.openParquetDirect(file, "q", 100)).statements[0];
+    await assert.rejects(
+      service.fetchPage(meta.cacheId, 0, 100, undefined, undefined, `"nope" = 1`)
+    );
+    const ok = await service.fetchPage(meta.cacheId, 0, 100, "k", "asc");
+    assert.strictEqual(ok.rows.length, 100);
+
+    await service.dropCache(meta.cacheId);
+    await assert.rejects(service.query(`SELECT * FROM "${meta.cacheId}"`));
+    const leftovers = await service.query(
+      `SELECT table_name FROM duckdb_tables() WHERE table_name LIKE '${meta.cacheId}%'`
+    );
+    assert.strictEqual(leftovers.length, 0);
+  });
+});

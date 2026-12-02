@@ -1,5 +1,6 @@
 import React, { useState, useCallback, useRef } from 'react';
 import { Copy, Check } from 'lucide-react';
+import { l10n } from '../l10n';
 
 interface CopyButtonProps {
   text: string;
@@ -31,7 +32,7 @@ export function CopyButton({ text, title, className, size = 12, onClick }: CopyB
     <button
       className={`copy-btn ${copied ? 'copy-btn-success' : ''} ${className || ''}`}
       onClick={handleClick}
-      title={copied ? 'Copied!' : title}
+      title={copied ? l10n.t("Copied!") : title}
     >
       {copied ? <Check size={size} /> : <Copy size={size} />}
     </button>

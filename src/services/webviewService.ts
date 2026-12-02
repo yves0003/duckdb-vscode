@@ -3,6 +3,7 @@
  * Handles panel creation, caching, message passing, and export operations
  */
 import * as vscode from "vscode";
+import { trackResultsPanel, webviewL10nAttribute } from "./resultsPanels";
 import * as path from "path";
 import {
   getDuckDBService,
@@ -183,6 +184,7 @@ export function showResultsPanel(
     vscode.Uri.joinPath(context.extensionUri, "out", "webview", "results.js")
   );
   panel.webview.html = getWebviewHtml(scriptUri);
+  trackResultsPanel(panel);
 
   setupMessageHandler(
     panel,
@@ -821,11 +823,11 @@ async function openInEditor(
 
     if (rows.length >= maxRows) {
       vscode.window.showInformationMessage(
-        `Opened first ${maxRows.toLocaleString()} rows (limit reached)`
+        vscode.l10n.t("Opened first {0} rows (limit reached)", maxRows.toLocaleString())
       );
     }
   } catch (error) {
-    vscode.window.showErrorMessage(`Export failed: ${error}`);
+    vscode.window.showErrorMessage(vscode.l10n.t("Export failed: {0}", String(error)));
   }
 }
 
@@ -887,10 +889,10 @@ async function exportToFile(
   sortDirection?: "asc" | "desc"
 ): Promise<void> {
   const extensions: Record<string, { ext: string; name: string }> = {
-    csv: { ext: "csv", name: "CSV Files" },
-    parquet: { ext: "parquet", name: "Parquet Files" },
-    json: { ext: "json", name: "JSON Files" },
-    jsonl: { ext: "jsonl", name: "JSONL Files" },
+    csv: { ext: "csv", name: vscode.l10n.t("CSV Files") },
+    parquet: { ext: "parquet", name: vscode.l10n.t("Parquet Files") },
+    json: { ext: "json", name: vscode.l10n.t("JSON Files") },
+    jsonl: { ext: "jsonl", name: vscode.l10n.t("JSONL Files") },
   };
 
   const { ext, name } = extensions[format];
@@ -903,7 +905,7 @@ async function exportToFile(
       )
     ),
     filters: { [name]: [ext] },
-    title: `Export as ${format.toUpperCase()}`,
+    title: vscode.l10n.t("Export as {0}", format.toUpperCase()),
   });
 
   if (!uri) {
@@ -921,10 +923,10 @@ async function exportToFile(
       sortDirection
     );
     vscode.window.showInformationMessage(
-      `Exported to ${path.basename(uri.fsPath)}`
+      vscode.l10n.t("Exported to {0}", path.basename(uri.fsPath))
     );
   } catch (error) {
-    vscode.window.showErrorMessage(`Export failed: ${error}`);
+    vscode.window.showErrorMessage(vscode.l10n.t("Export failed: {0}", String(error)));
   }
 }
 
@@ -937,14 +939,14 @@ async function exportToFile(
  */
 function getWebviewHtml(scriptUri: vscode.Uri): string {
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="${vscode.env.language}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src ${scriptUri.scheme}:;">
   <title>DuckDB Results</title>
 </head>
-<body>
+<body ${webviewL10nAttribute()}>
   <div id="root"></div>
   <script src="${scriptUri}"></script>
 </body>

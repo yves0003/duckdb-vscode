@@ -4,7 +4,17 @@ All notable changes to the "duckdb" extension will be documented in this file.
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
-## Unreleased
+## [0.0.35] - 2026-12-02
+
+### Added
+- **French and Portuguese (Brazil) translations.** Commands, settings, menus, notifications, the explorer views and the data viewer follow VS Code's display language (`Configure Display Language`). English is used for every other language. Messages coming from DuckDB itself stay in English.
+
+### Changed
+- **CSV and Excel files no longer open in the data viewer by default.** `f4dataprqt.fileViewer.csv` and `f4dataprqt.fileViewer.excel` now default to `false`, so `.csv`, `.tsv` and `.xlsx` files open in VS Code's usual editor. Turn the settings on to open them in the data viewer automatically, or use **right-click → Open With…** for a single file. Parquet files still open in the data viewer by default.
+- **Large Parquet files open instantly.** Parquet files are no longer copied into a temp table when opened: pages are read straight from the file, and sorting or filtering builds a small row-number index instead of a full copy (7 million rows open in under 0.1 s instead of ~7 s). Other formats, and Parquet files with `enableEditing` on, still use the temp table copy.
+- **Data files open straight into the rows.** `f4dataprqt.fileViewer.openMode` now defaults to `data` instead of `schema`. Set it back to `schema` to land on the column overview first.
+- **Column statistics are computed on demand.** The column header stats icon (now **Generate stats for …**, then **View stats for …**) computes only that column instead of summarizing every column. The columns panel and the schema overview no longer run `SUMMARIZE` automatically: click **Generate stats for all columns** to get unique counts and null % for every column.
+- **Cell editing in the data viewer is now opt-in.** Set `f4dataprqt.fileViewer.enableEditing` to `true` to edit cells and save them back to the source file. By default the viewer is read-only; double-click still shows the full cell value.
 
 ## [0.0.34] - 2026-05-31
 

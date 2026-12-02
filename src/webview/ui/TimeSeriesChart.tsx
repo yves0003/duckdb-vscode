@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { formatCount } from '../utils/format';
+import { l10n } from '../l10n';
 
 export interface TimeSeriesBin {
   date: string;  // ISO date string or date bucket label
@@ -31,22 +32,32 @@ function formatDurationSpan(minDate: string, maxDate: string): string {
   
   if (diffYears >= 1) {
     return diffYears >= 10 
-      ? `${Math.round(diffYears)} years`
-      : `${diffYears.toFixed(1)} years`;
+      ? l10n.t('{0} years', Math.round(diffYears))
+      : l10n.t('{0} years', diffYears.toFixed(1));
   }
   if (diffMonths >= 1) {
     return diffMonths >= 10
-      ? `${Math.round(diffMonths)} months`
-      : `${diffMonths.toFixed(1)} months`;
+      ? l10n.t('{0} months', Math.round(diffMonths))
+      : l10n.t('{0} months', diffMonths.toFixed(1));
   }
   if (diffWeeks >= 1) {
     return diffWeeks >= 10
-      ? `${Math.round(diffWeeks)} weeks`
-      : `${diffWeeks.toFixed(1)} weeks`;
+      ? l10n.t('{0} weeks', Math.round(diffWeeks))
+      : l10n.t('{0} weeks', diffWeeks.toFixed(1));
   }
   return diffDays >= 10
-    ? `${Math.round(diffDays)} days`
-    : `${diffDays.toFixed(1)} days`;
+    ? l10n.t('{0} days', Math.round(diffDays))
+    : l10n.t('{0} days', diffDays.toFixed(1));
+}
+
+function granularityLabel(granularity: TimeSeriesData['granularity']): string {
+  switch (granularity) {
+    case 'day': return l10n.t('day');
+    case 'week': return l10n.t('week');
+    case 'month': return l10n.t('month');
+    case 'quarter': return l10n.t('quarter');
+    case 'year': return l10n.t('year');
+  }
 }
 
 // Format date for display based on granularity
@@ -60,12 +71,12 @@ function formatDateLabel(dateStr: string, granularity: string): string {
     case 'quarter':
       return `Q${Math.floor(date.getMonth() / 3) + 1} ${date.getFullYear()}`;
     case 'month':
-      return date.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+      return date.toLocaleDateString(document.documentElement.lang || undefined, { month: 'short', year: '2-digit' });
     case 'week':
-      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      return date.toLocaleDateString(document.documentElement.lang || undefined, { month: 'short', day: 'numeric' });
     case 'day':
     default:
-      return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+      return date.toLocaleDateString(document.documentElement.lang || undefined, { month: 'short', day: 'numeric' });
   }
 }
 
@@ -73,7 +84,7 @@ function formatDateLabel(dateStr: string, granularity: string): string {
 function formatDateFull(dateStr: string): string {
   const date = new Date(dateStr);
   if (isNaN(date.getTime())) return dateStr;
-  return date.toLocaleDateString('en-US', { 
+  return date.toLocaleDateString(document.documentElement.lang || undefined, { 
     year: 'numeric', 
     month: 'short', 
     day: 'numeric' 
@@ -168,7 +179,7 @@ export function TimeSeriesChart({ data }: TimeSeriesChartProps) {
     <div className="timeseries-chart">
       {/* Header with duration span */}
       <div className="timeseries-header">
-        <span className="timeseries-title">Time Distribution</span>
+        <span className="timeseries-title">{l10n.t("Time Distribution")}</span>
         <span className="timeseries-span">{durationSpan}</span>
       </div>
       
@@ -283,15 +294,15 @@ export function TimeSeriesChart({ data }: TimeSeriesChartProps) {
       {/* Stats table */}
       <div className="timeseries-stats-table">
         <div className="timeseries-stats-row">
-          <span className="timeseries-stats-label">Bucketed by</span>
-          <span className="timeseries-stats-value">{granularity}</span>
+          <span className="timeseries-stats-label">{l10n.t("Bucketed by")}</span>
+          <span className="timeseries-stats-value">{granularityLabel(granularity)}</span>
         </div>
         <div className="timeseries-stats-row">
-          <span className="timeseries-stats-label">Earliest</span>
+          <span className="timeseries-stats-label">{l10n.t("Earliest")}</span>
           <span className="timeseries-stats-value">{formatDateFull(minDate)}</span>
         </div>
         <div className="timeseries-stats-row">
-          <span className="timeseries-stats-label">Latest</span>
+          <span className="timeseries-stats-label">{l10n.t("Latest")}</span>
           <span className="timeseries-stats-value">{formatDateFull(maxDate)}</span>
         </div>
         {minBucket && (
@@ -300,7 +311,7 @@ export function TimeSeriesChart({ data }: TimeSeriesChartProps) {
             onMouseEnter={() => setHighlightedBucket(minBucket.date)}
             onMouseLeave={() => setHighlightedBucket(null)}
           >
-            <span className="timeseries-stats-label">Low {granularity}</span>
+            <span className="timeseries-stats-label">{l10n.t("Low {0}", granularityLabel(granularity))}</span>
             <span className="timeseries-stats-value">
               {formatCount(minBucket.count)} <span className="timeseries-stats-date">({formatDateLabel(minBucket.date, granularity)})</span>
             </span>
@@ -312,7 +323,7 @@ export function TimeSeriesChart({ data }: TimeSeriesChartProps) {
             onMouseEnter={() => setHighlightedBucket(maxBucket.date)}
             onMouseLeave={() => setHighlightedBucket(null)}
           >
-            <span className="timeseries-stats-label">High {granularity}</span>
+            <span className="timeseries-stats-label">{l10n.t("High {0}", granularityLabel(granularity))}</span>
             <span className="timeseries-stats-value">
               {formatCount(maxBucket.count)} <span className="timeseries-stats-date">({formatDateLabel(maxBucket.date, granularity)})</span>
             </span>
