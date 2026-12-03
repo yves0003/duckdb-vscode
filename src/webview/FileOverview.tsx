@@ -342,7 +342,7 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
             navigator.clipboard.writeText(text);
           }}
           copyLabel={l10n.t("Copy all")}
-          size={`${kvMetadata.length} entries`}
+          size={l10n.t("{0} entries", kvMetadata.length)}
           className="kv-metadata-modal"
         >
           <div className="modal-content kv-metadata-content">
@@ -515,8 +515,8 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
               <th className="file-overview-schema-icon"></th>
               <th className="file-overview-schema-name">
                 {filterText
-                  ? `${filteredColumns.length}/${columns.length} Columns`
-                  : 'Column'}
+                  ? l10n.t("{0}/{1} Columns", filteredColumns.length, columns.length)
+                  : l10n.t("Column")}
               </th>
               <th className="file-overview-schema-type">{l10n.t("Type")}</th>
               <th className="file-overview-schema-unique">

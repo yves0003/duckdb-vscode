@@ -167,7 +167,7 @@ export interface ColumnStats {
   };
   histogram?: { bucket: string; count: number }[];
   // String-specific
-  topValues?: { value: string; count: number; type: "top_n" | "other" }[];
+  topValues?: { value: string; count: number; type: "top_n" | "other"; distinct?: number }[];
   // Date/Timestamp-specific
   timeseries?: {
     bins: { date: string; count: number }[];

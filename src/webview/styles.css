@@ -808,6 +808,32 @@ th {
   border-right: 1px solid var(--border);
 }
 
+/* Column headers are one pixel larger than the cells (11px with the default
+   10px grid font). */
+.results-grid th {
+  font-size: calc(1em + 1px);
+}
+
+/* Space around values and header names, from the fileViewer.cellPadding*
+   settings (set as CSS variables on the table). */
+.results-grid td {
+  padding: var(--cell-pad-y, 2px) var(--cell-pad-x, 6px);
+}
+
+.results-grid .th-content {
+  padding: calc(var(--cell-pad-y, 2px) + 2px) var(--cell-pad-x, 6px);
+}
+
+.results-grid .row-number {
+  padding-right: var(--cell-pad-x, 6px) !important;
+}
+
+/* With a custom grid font size (fileViewer.fontSize), JSON values scale
+   with it instead of staying at the fixed small size. */
+.results-grid.custom-font .json-value {
+  font-size: 0.92em;
+}
+
 .results-grid th:last-child,
 .results-grid td:last-child {
   border-right: none;
@@ -1825,6 +1851,8 @@ button.stat-clickable.active .stat-value {
 }
 
 .columns-generate-stats {
+  display: flex;
+  justify-content: center;
   padding: var(--space-sm) var(--space-md);
   border-bottom: 1px solid var(--border);
   background: var(--bg-surface);
@@ -2668,6 +2696,34 @@ button.stat-clickable.active .stat-value {
 .mini-top-value-label.other {
   font-style: italic;
   color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* "Other" opens the rest of the values in a fixed-height scrolling list. */
+.mini-top-value.other.expandable {
+  cursor: pointer;
+}
+
+.mini-top-value.other.expandable:hover .mini-top-value-label.other {
+  color: var(--text-primary);
+}
+
+.mini-top-values-more {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.mini-top-values-remainder {
+  font-size: var(--font-size-xs);
+  font-style: italic;
+  color: var(--text-muted);
+  padding: 2px 4px;
 }
 
 /* ========================================

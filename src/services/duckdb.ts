@@ -114,7 +114,11 @@ export interface ColumnStats {
   };
   histogram?: Array<{ bucket: string; count: number }>;
   // String-specific
-  topValues?: Array<{ value: string; count: number; type: "top_n" | "other" }>;
+  /**
+   * Most frequent values (up to TOP_VALUES_LIMIT, most frequent first), then
+   * one "other" entry with the rows and distinct values beyond that limit.
+   */
+  topValues?: Array<{ value: string; count: number; type: "top_n" | "other"; distinct?: number }>;
   // Date/Timestamp-specific
   timeseries?: {
     bins: Array<{ date: string; count: number }>;
@@ -338,6 +342,9 @@ export function getStatementType(sql: string): StatementType {
  * DuckDB Service - manages database connections, query execution, and result caching.
  * Uses temp tables to cache results for pagination, sorting, and export.
  */
+/** Most frequent values returned per column by the column stats. */
+const TOP_VALUES_LIMIT = 500;
+
 export class DuckDBService {
   private instance: DuckDBInstance | null = null;
   private connection: DuckDBConnection | null = null;
@@ -1537,33 +1544,37 @@ export class DuckDBService {
       ? `${baseFilter} AND (${whereClause})`
       : baseFilter;
 
+    // The values beyond the limit are summed into one "other" row, with how
+    // many distinct values it covers.
     const topValuesSql = `
-      WITH filtered_data AS (
-        SELECT ${escapedCol} FROM "${cacheId}" WHERE ${fullFilter}
-      ),
-      top_values AS (
-        SELECT
-          COUNT(*) AS count,
-          ${escapedCol}::VARCHAR AS value,
-          'top_n' AS type
-        FROM filtered_data
-        GROUP BY 2
-        ORDER BY count DESC
+      WITH value_counts AS (
+        SELECT ${escapedCol}::VARCHAR AS value, COUNT(*) AS count
+        FROM "${cacheId}"
+        WHERE ${fullFilter}
+        GROUP BY 1
       ),
       top_n AS (
-        SELECT * FROM top_values ORDER BY count DESC LIMIT 10
+        SELECT value, count
+        FROM value_counts
+        ORDER BY count DESC, value
+        LIMIT ${TOP_VALUES_LIMIT}
       ),
-      others AS (
-        SELECT
-          COUNT(*) AS count,
-          'Other' AS value,
-          'other' AS type
-        FROM filtered_data 
-        WHERE ${escapedCol}::VARCHAR NOT IN (SELECT value FROM top_n)
+      totals AS (
+        SELECT SUM(count) AS rows, COUNT(*) AS distinct_values FROM value_counts
       )
-      SELECT * FROM top_n 
-      UNION ALL 
-      SELECT * FROM others WHERE count > 0
+      SELECT * FROM (
+        SELECT count, value, 'top_n' AS type, 1 AS distinct_count,
+               row_number() OVER (ORDER BY count DESC, value) AS rn
+        FROM top_n
+        UNION ALL
+        SELECT totals.rows - (SELECT SUM(count) FROM top_n) AS count,
+               'Other' AS value, 'other' AS type,
+               totals.distinct_values - (SELECT COUNT(*) FROM top_n) AS distinct_count,
+               ${TOP_VALUES_LIMIT + 1} AS rn
+        FROM totals
+        WHERE totals.distinct_values > ${TOP_VALUES_LIMIT}
+      )
+      ORDER BY rn
     `;
 
     try {
@@ -1573,6 +1584,7 @@ export class DuckDBService {
         value: String(row.value),
         count: Number(row.count),
         type: row.type as "top_n" | "other",
+        ...(row.type === "other" ? { distinct: Number(row.distinct_count) } : {}),
       }));
     } catch (e) {
       console.log("Top values query failed:", e);

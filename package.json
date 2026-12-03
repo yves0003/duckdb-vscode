@@ -2,7 +2,7 @@
   "name": "f4dataparq",
   "displayName": "f4data parquet",
   "description": "%extension.description%",
-  "version": "0.0.35",
+  "version": "0.0.36",
   "publisher": "yves0003",
   "icon": "resources/icon.png",
   "repository": {
@@ -755,7 +755,7 @@
         },
         "f4dataprqt.pageSize": {
           "type": "number",
-          "default": 100,
+          "default": 500,
           "minimum": 10,
           "maximum": 10000,
           "description": "%config.pageSize.description%"
@@ -911,6 +911,27 @@
           "minimum": 0,
           "maximum": 100000000,
           "markdownDescription": "%config.fileViewer.openRowLimit.markdownDescription%"
+        },
+        "f4dataprqt.fileViewer.fontSize": {
+          "type": "number",
+          "default": 10,
+          "minimum": 0,
+          "maximum": 40,
+          "markdownDescription": "%config.fileViewer.fontSize.markdownDescription%"
+        },
+        "f4dataprqt.fileViewer.cellPaddingVertical": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0,
+          "maximum": 20,
+          "markdownDescription": "%config.fileViewer.cellPaddingVertical.markdownDescription%"
+        },
+        "f4dataprqt.fileViewer.cellPaddingHorizontal": {
+          "type": "number",
+          "default": 6,
+          "minimum": 0,
+          "maximum": 30,
+          "markdownDescription": "%config.fileViewer.cellPaddingHorizontal.markdownDescription%"
         },
         "f4dataprqt.fileViewer.enableEditing": {
           "type": "boolean",

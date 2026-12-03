@@ -172,8 +172,8 @@ function MultiStatementContainer({
         <div className="multi-results-info">
           <span className="multi-results-count">
             {showAllStatements || !hasNonResultStatements
-              ? `${statements.length} statements`
-              : `${statementsWithResults.length}/${statements.length} statements`
+              ? l10n.t("{0} statements", statements.length)
+              : l10n.t("{0}/{1} statements", statementsWithResults.length, statements.length)
             }
           </span>
           <span className="multi-results-time">

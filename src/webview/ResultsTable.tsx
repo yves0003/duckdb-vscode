@@ -23,6 +23,7 @@ import { useToast } from './ui/useToast';
 import { Toast } from './ui/Toast';
 import './styles.css';
 import { l10n } from './l10n';
+import { useGridSettings } from './gridSettings';
 
 // Get VS Code API (exposed globally from index.tsx)
 function getVscodeApi() {
@@ -34,14 +35,15 @@ function getVscodeApi() {
 // ============================================================================
 
 /** Initial row-height guess; replaced by measurement after first paint. */
-const DEFAULT_ROW_HEIGHT = 33;
+const DEFAULT_ROW_HEIGHT = 20;
 /** Rows rendered above/below the visible viewport for smooth scrolling. */
 const OVERSCAN_ROWS = 40;
 /**
- * Max chunks held in the in-memory row cache. Older/farther chunks are
- * evicted when this is exceeded. 80 chunks * 100 rows ≈ 8k rows resident.
+ * Rows held in the in-memory row cache. Older/farther chunks are evicted when
+ * the cache holds more chunks than this budget allows (16 chunks at the
+ * default 500-row page size), so memory use does not depend on the page size.
  */
-const MAX_CACHED_CHUNKS = 80;
+const MAX_CACHED_ROWS = 8000;
 
 /**
  * VS Code context-menu context for the grid. Hides the default
@@ -167,6 +169,14 @@ export function ResultsTable({
    * the gutter falls back to a digit-derived default.
    */
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
+  /** Grid font size in px from the fileViewer.fontSize setting; 0 = editor size. */
+  const { fontSize: gridFontSize, cellPaddingVertical, cellPaddingHorizontal } = useGridSettings();
+  // Cell spacing goes through CSS variables used by the .results-grid rules.
+  const gridStyle = {
+    ...(gridFontSize ? { fontSize: gridFontSize } : {}),
+    '--cell-pad-y': `${cellPaddingVertical}px`,
+    '--cell-pad-x': `${cellPaddingHorizontal}px`,
+  } as React.CSSProperties;
   /**
    * The cell currently shown in the expansion / edit modal. When `editable`
    * is true and this cell's row is cached (so we have a __rowid), the modal
@@ -434,9 +444,10 @@ export function ResultsTable({
           const next = new Map(prev);
           next.set(chunkIdx, data.rows);
           chunkAccess.current.set(chunkIdx, Date.now());
-          // LRU eviction: keep only the MAX_CACHED_CHUNKS most-recently-used,
-          // but never evict chunks currently in the visible render window.
-          if (next.size > MAX_CACHED_CHUNKS) {
+          // LRU eviction: keep only the most-recently-used chunks that fit in
+          // MAX_CACHED_ROWS, but never evict chunks in the visible render window.
+          const maxChunks = Math.max(4, Math.ceil(MAX_CACHED_ROWS / pageSize));
+          if (next.size > maxChunks) {
             const visibleFirst = Math.floor(renderStart / pageSize);
             const visibleLast = Math.floor(Math.max(renderStart, renderEnd - 1) / pageSize);
             const candidates = [...next.keys()].filter(
@@ -447,7 +458,7 @@ export function ResultsTable({
               const tb = chunkAccess.current.get(b) ?? 0;
               return ta - tb;
             });
-            const excess = next.size - MAX_CACHED_CHUNKS;
+            const excess = next.size - maxChunks;
             for (let i = 0; i < excess && i < candidates.length; i++) {
               next.delete(candidates[i]);
               chunkAccess.current.delete(candidates[i]);
@@ -487,8 +498,8 @@ export function ResultsTable({
           navigator.clipboard.writeText(text).then(() => {
             const rowCount = copyRows.length;
             const label = rowCount >= limit
-              ? `${rowCount.toLocaleString()} rows (limit)`
-              : `${rowCount.toLocaleString()} rows`;
+              ? l10n.t("{0} rows (limit)", rowCount.toLocaleString())
+              : l10n.t("{0} rows", rowCount.toLocaleString());
             toast.show(l10n.t("Copied {0}", label));
           }).catch(() => {
             toast.show(l10n.t("Failed to copy"));
@@ -661,12 +672,16 @@ export function ResultsTable({
     // (filteredRowCount).toLocaleString() length × ~7px monospace + padding.
     const digits = Math.max(1, String(Math.max(filteredRowCount, 1)).length);
     const commas = Math.max(0, Math.floor((digits - 1) / 3));
-    return Math.max(50, (digits + commas) * 8 + 20);
-  }, [columnWidths, filteredRowCount]);
+    // ~8px per character at the default 11px row-number font.
+    const charWidth = gridFontSize ? Math.max(8, (gridFontSize - 1) * 0.73) : 8;
+    return Math.max(50, Math.ceil((digits + commas) * charWidth + 20));
+  }, [columnWidths, filteredRowCount, gridFontSize]);
   const rowNumberStyle: React.CSSProperties = {
     width: rowNumberWidth,
     minWidth: rowNumberWidth,
     maxWidth: rowNumberWidth,
+    // Row numbers stay one pixel smaller than the cells.
+    ...(gridFontSize ? { fontSize: gridFontSize - 1 } : {}),
   };
   const handleRowNumberResize = useCallback(
     (width: number) => handleColumnResize(ROW_NUMBER_KEY, width),
@@ -985,6 +1000,41 @@ export function ResultsTable({
   }, [renderStart, renderEnd, lookupRow]);
 
   // --------------------------------------------------------------------------
+  // Column widths locked after the first page.
+  //
+  // The table sizes columns from the rows on screen, so with virtualized rows
+  // they would shift while scrolling, sorting or filtering. Once the first
+  // real rows are drawn, measure each column and keep that width for this
+  // column set. A width the user sets by dragging takes precedence.
+  // --------------------------------------------------------------------------
+  // Font size and horizontal spacing are part of the key: changing them
+  // re-measures the columns.
+  const columnsKey = useMemo(
+    () => [gridFontSize, cellPaddingHorizontal, ...columns].join('\u0000'),
+    [columns, gridFontSize, cellPaddingHorizontal]
+  );
+  const [autoWidths, setAutoWidths] = useState<{ key: string; widths: Record<string, number> } | null>(null);
+  const hasRenderedRows = visibleRows.some((r) => r.row !== null);
+
+  useLayoutEffect(() => {
+    if (autoWidths?.key === columnsKey || !hasRenderedRows) return;
+    const headerRow = headerRowRef.current;
+    if (!headerRow) return;
+    const headers = headerRow.querySelectorAll<HTMLTableCellElement>('th:not(.row-number-header)');
+    if (headers.length !== columns.length) return;
+    const widths: Record<string, number> = {};
+    headers.forEach((th, idx) => {
+      widths[columns[idx]] = Math.ceil(th.getBoundingClientRect().width);
+    });
+    setAutoWidths({ key: columnsKey, widths });
+  }, [autoWidths, columnsKey, columns, hasRenderedRows]);
+
+  const widthStyle = (width: number | undefined): React.CSSProperties | undefined =>
+    width ? { width, minWidth: width, maxWidth: width } : undefined;
+  const getColumnWidth = (col: string): number | undefined =>
+    columnWidths[col] ?? (autoWidths?.key === columnsKey ? autoWidths.widths[col] : undefined);
+
+  // --------------------------------------------------------------------------
   // Collapsed view (collapsible mode)
   // --------------------------------------------------------------------------
   if (isCollapsible && !isExpanded) {
@@ -1101,6 +1151,7 @@ export function ResultsTable({
           </div>
           <button
             className={`stat stat-clickable ${showColumnsPanel ? 'active' : ''}`}
+            data-columns-panel-toggle
             onClick={() => setShowColumnsPanel(!showColumnsPanel)}
             title={l10n.t("Toggle columns panel")}
           >
@@ -1157,7 +1208,7 @@ export function ResultsTable({
       ) : filteredRowCount === 0 ? (
         <div className="empty-results">
           <div className="table-wrapper">
-            <table className="results-grid">
+            <table className={gridFontSize ? 'results-grid custom-font' : 'results-grid'} style={gridStyle}>
               <thead>
                 <tr>
                   <RowNumberHeader width={rowNumberWidth} onResize={handleRowNumberResize} />
@@ -1173,7 +1224,7 @@ export function ResultsTable({
               <tbody>
                 <tr>
                   <td colSpan={columns.length + 1} className="empty-row-message">
-                    {totalRows === 0 ? '0 rows returned' : '0 rows match the current filters'}
+                    {totalRows === 0 ? l10n.t("0 rows returned") : l10n.t("0 rows match the current filters")}
                   </td>
                 </tr>
               </tbody>
@@ -1208,7 +1259,7 @@ export function ResultsTable({
             />
           )}
 
-          <table className="results-grid">
+          <table className={gridFontSize ? 'results-grid custom-font' : 'results-grid'} style={gridStyle}>
             <thead>
               <tr ref={headerRowRef}>
                 <RowNumberHeader width={rowNumberWidth} onResize={handleRowNumberResize} />
@@ -1218,7 +1269,7 @@ export function ResultsTable({
                     <ResizableHeader
                       key={idx}
                       column={col}
-                      width={columnWidths[col]}
+                      width={getColumnWidth(col)}
                       isSorted={sort.column === col}
                       sortDirection={sort.column === col ? sort.direction : null}
                       isSelected={isColumnSelected(idx)}
@@ -1252,7 +1303,7 @@ export function ResultsTable({
                     >
                       <td className="row-number" style={rowNumberStyle}>{(index + 1).toLocaleString()}</td>
                       {columns.map((col, colIdx) => (
-                        <td key={colIdx} className="cell-loading">
+                        <td key={colIdx} className="cell-loading" style={widthStyle(getColumnWidth(col))}>
                           <span className="cell-skeleton" />
                         </td>
                       ))}
@@ -1276,7 +1327,7 @@ export function ResultsTable({
                       <td
                         key={colIdx}
                         className={isCellSelected(index, colIdx) ? 'selected' : ''}
-                        style={columnWidths[col] ? { width: columnWidths[col], minWidth: columnWidths[col], maxWidth: columnWidths[col] } : undefined}
+                        style={widthStyle(getColumnWidth(col))}
                         onClick={(e) => handleCellClick(index, colIdx, e)}
                         onDoubleClick={() => handleCellDoubleClick(index, colIdx)}
                         onContextMenu={() => handleCellContextMenu(index, colIdx)}
@@ -1557,18 +1608,18 @@ function CellExpansionModal({
   );
 
   const hint = isSaving
-    ? 'Saving…'
+    ? l10n.t("Saving…")
     : !editable && canEdit && isComplexType
-    ? `Editing ${columnType ?? 'complex'} cells is not supported yet — read-only.`
+    ? l10n.t("Editing {0} cells is not supported yet — read-only.", columnType ?? 'LIST/STRUCT/MAP')
     : !canEdit
-    ? 'Read-only — file format does not support write-back, or this is a derived/limited result.'
-    : 'Edit and press ⌘↵ to save · Esc to close';
+    ? l10n.t("Read-only — editing is off, the file format does not support write-back, or this is a derived/limited result.")
+    : l10n.t("Edit and press ⌘↵ to save · Esc to close");
 
   // Custom modal action: Save button (only when editable).
   const actions = editable
     ? [{
         icon: isSaving ? <span className="cell-modal-spinner" /> : <Save size={14} />,
-        label: isSaving ? 'Saving…' : (isDirty ? 'Save (⌘↵)' : 'Save'),
+        label: isSaving ? l10n.t("Saving…") : (isDirty ? l10n.t("Save (⌘↵)") : l10n.t("Save")),
         onClick: handleSave,
       }]
     : undefined;
@@ -1579,7 +1630,7 @@ function CellExpansionModal({
       onClose={onClose}
       onCopy={() => onCopy(editable ? draft : displayText)}
       hint={hint}
-      size={`${(editable ? draft : displayText).length.toLocaleString()} chars`}
+      size={l10n.t("{0} chars", (editable ? draft : displayText).length.toLocaleString())}
       actions={actions}
     >
       {editable ? (

@@ -221,6 +221,28 @@ describe("Direct Parquet reads", () => {
     await service.dropCache(meta.cacheId);
   });
 
+  it("returns up to 500 top values and a remainder row", async () => {
+    // 700 distinct strings over 2,000 rows: v0..v599 appear 3 times,
+    // v600..v699 twice.
+    const many = path.join(dir, "many.parquet");
+    await service.run(
+      `COPY (SELECT 'v' || (range % 700) AS s FROM range(2000))
+       TO '${many.replace(/'/g, "''")}' (FORMAT PARQUET)`
+    );
+    const { meta } = (await service.openParquetDirect(many, "q", 100)).statements[0];
+    const stats = await service.getCacheColumnStats(meta.cacheId, "s");
+    const top = (stats.topValues ?? []).filter((v) => v.type === "top_n");
+    const other = (stats.topValues ?? []).find((v) => v.type === "other");
+    assert.strictEqual(top.length, 500);
+    assert.ok(top.every((v) => v.count === 3));
+    // The remainder covers the other 200 values: 100 × 3 + 100 × 2 rows.
+    assert.deepStrictEqual(
+      other && { count: other.count, distinct: other.distinct },
+      { count: 500, distinct: 200 }
+    );
+    await service.dropCache(meta.cacheId);
+  });
+
   it("recovers from a bad filter and drops the view and index", async () => {
     const { meta } = (await service.openParquetDirect(file, "q", 100)).statements[0];
     await assert.rejects(

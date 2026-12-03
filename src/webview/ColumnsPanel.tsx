@@ -70,12 +70,53 @@ export function ColumnsPanel({
   const [sortOption, setSortOption] = useState<SortOption>('default');
   const [filterText, setFilterText] = useState('');
   
-  // Update expanded column when initialExpandedColumn changes
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Close on a click outside the panel, except on a column's stats icon
+  // (which shows that column's stats instead) or on the "cols" button
+  // (which toggles the panel itself).
+  useEffect(() => {
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      const target = e.target as Element | null;
+      if (!target || panelRef.current?.contains(target)) return;
+      if (target.closest('.stats-btn, [data-columns-panel-toggle]')) return;
+      onCloseRef.current();
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    return () => document.removeEventListener('mousedown', onMouseDown);
+  }, []);
+
+  // Update expanded column when initialExpandedColumn changes (stats icon in
+  // a grid header). Clear the search so the column is in the list.
   useEffect(() => {
     if (initialExpandedColumn) {
+      setFilterText('');
       setExpandedColumn(initialExpandedColumn);
     }
   }, [initialExpandedColumn]);
+
+  // Opened from the "cols" button: focus the search so the user can type a
+  // column name straight away.
+  useEffect(() => {
+    if (!initialExpandedColumn) searchInputRef.current?.focus();
+  }, []); // Only on mount.
+
+  // Bring the expanded column to the top of the list, so its stats are
+  // visible without scrolling through the other columns.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!expandedColumn || !list) return;
+    const row = Array.from(list.querySelectorAll<HTMLElement>('.column-row'))
+      .find((el) => el.dataset.columnName === expandedColumn);
+    if (!row) return;
+    // Scroll only the list, not the page around it.
+    list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+  }, [expandedColumn]);
   const [isResizing, setIsResizing] = useState(false);
   const startXRef = useRef(0);
   const startWidthRef = useRef(width);
@@ -197,6 +238,23 @@ export function ColumnsPanel({
     }
   };
 
+  // Enter in the search: show the stats of the best match.
+  // Escape: clear the search, or close the panel when it is already empty.
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      const first = filteredAndSortedSummaries[0];
+      if (!first) return;
+      e.preventDefault();
+      setExpandedColumn(first.name);
+      if (!columnStats[first.name]) onRequestStats(first.name);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      if (filterText) setFilterText('');
+      else onClose();
+    }
+  };
+
   // Toggle sort when clicking a header: none -> desc -> asc -> none
   const handleHeaderSort = (column: 'name' | 'unique' | 'null') => {
     const ascKey = `${column}-asc` as SortOption;
@@ -219,7 +277,7 @@ export function ColumnsPanel({
   };
 
   return (
-    <div className="columns-panel" style={{ width }}>
+    <div className="columns-panel" style={{ width }} ref={panelRef}>
       {/* Resize handle */}
       <div 
         className="columns-panel-resize-handle"
@@ -228,8 +286,8 @@ export function ColumnsPanel({
       <div className="panel-header columns-panel-header">
         <span className="columns-panel-title">
           {filteredAndSortedSummaries.length !== columnSummaries.length
-            ? `${filteredAndSortedSummaries.length}/${columnSummaries.length} Columns`
-            : `${columnSummaries.length} Columns`}
+            ? l10n.t("{0}/{1} Columns", filteredAndSortedSummaries.length, columnSummaries.length)
+            : l10n.t("{0} Columns", columnSummaries.length)}
           <CopyButton
             text={allColumnNamesText}
             title={l10n.t("Copy all column names")}
@@ -255,10 +313,13 @@ export function ColumnsPanel({
         <Search size={14} className="columns-search-icon" />
         <input
           type="text"
+          ref={searchInputRef}
           className="input-base columns-search-input"
           placeholder={l10n.t("Filter columns...")}
           value={filterText}
           onChange={(e) => setFilterText(e.target.value)}
+          onKeyDown={handleSearchKeyDown}
+          title={l10n.t("Type a column name, then press Enter to show its stats")}
         />
         {filterText && (
           <button 
@@ -307,15 +368,15 @@ export function ColumnsPanel({
         <span className="columns-list-header-expand"></span>
       </div>
       
-      <div className="columns-panel-content">
+      <div className="columns-panel-content" ref={listRef}>
         {loadingSummaries ? (
           <div className="columns-panel-loading">
             <div className="loading-spinner small" />
             <span>{l10n.t("Loading column summaries...")}</span>
           </div>
-        ) : filteredAndSortedSummaries.map((summary, idx) => (
+        ) : filteredAndSortedSummaries.map((summary) => (
           <ColumnRow
-            key={idx}
+            key={summary.name}
             summary={summary}
             isExpanded={expandedColumn === summary.name}
             onClick={() => handleColumnClick(summary.name)}
@@ -346,7 +407,7 @@ function ColumnRow({ summary, isExpanded, onClick, stats, isLoading, error, high
   const TypeIcon = getTypeIcon(summary.inferredType);
   
   return (
-    <div className={`column-row ${isExpanded ? 'expanded' : ''}`}>
+    <div className={`column-row ${isExpanded ? 'expanded' : ''}`} data-column-name={summary.name}>
       <div className="column-row-header" onClick={onClick}>
         <CopyButton
           text={summary.name}

@@ -199,6 +199,14 @@ Automatically open `.jsonl` and `.ndjson` files with the DuckDB data viewer (def
 
 Automatically open `.xlsx` files with the DuckDB data viewer (default: `false`). For workbooks with multiple sheets, a sheet picker is shown first. Requires the DuckDB `excel` extension, which is auto-installed on first use.
 
+#### `f4dataprqt.fileViewer.fontSize`
+
+Font size in pixels of the data grid, in the data viewer and in query results (default: `10`). Set it to `0` to use the editor font size. Open grids update immediately.
+
+#### `f4dataprqt.fileViewer.cellPaddingVertical` / `f4dataprqt.fileViewer.cellPaddingHorizontal`
+
+Space in pixels around the value in each grid cell: above and below (default: `2`) and left and right (default: `6`). Raise them for a more spacious grid. Open grids update immediately.
+
 #### `f4dataprqt.fileViewer.openMode`
 
 Landing view when opening a data file (default: `"data"`).
@@ -251,7 +259,7 @@ Where to open query results (default: `"active"`).
 
 #### `f4dataprqt.pageSize`
 
-Chunk size for virtualized scroll in the results table (default: `100`, range: 10–10,000). Rows load on demand as you scroll; this controls how many are fetched per network round-trip to the extension host.
+Chunk size for virtualized scroll in the results table (default: `500`, range: 10–10,000). Rows load on demand as you scroll; this controls how many are fetched per network round-trip to the extension host.
 
 #### `f4dataprqt.maxCopyRows`
 

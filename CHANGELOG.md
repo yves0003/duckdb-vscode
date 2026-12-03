@@ -4,6 +4,22 @@ All notable changes to the "duckdb" extension will be documented in this file.
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [0.0.36] - 2026-12-03
+
+### Added
+- **Grid font size setting.** `f4dataprqt.fileViewer.fontSize` sets the font size of the data grid (cells, column headers and row numbers) in the data viewer and query results. It defaults to `10` px for a small, dense grid; set it to `0` to use the editor font size. Column headers are always one pixel larger than the cells. Open grids update as soon as the setting changes.
+
+### Changed
+- **See more than the top 10 values.** In a text column's stats, the **Other** row now shows how many values it groups and can be clicked to open a fixed-height, scrollable list of the next values (up to 500 values in total). Anything beyond that is summarized on the last line. The stats query is also faster than before on columns with many distinct values.
+- **Faster access to a column's stats.** The **cols** button opens the columns panel with the search focused: type part of a column name and press **Enter** to show its stats (**Escape** clears the search, then closes the panel). The column whose stats are open is scrolled to the top of the list, including when you click a header's stats icon. Clicking anywhere outside the panel closes it, except a column header's stats icon, which switches the panel to that column.
+- **Compact grid.** Less space around values and column names (2 px × 6 px in cells instead of 8 px × 12 px), so more rows and columns fit on screen. Adjust it with the new `f4dataprqt.fileViewer.cellPaddingVertical` and `f4dataprqt.fileViewer.cellPaddingHorizontal` settings; open grids update immediately.
+- **Column widths no longer shift while browsing.** Widths are measured once from the first rows displayed and kept while scrolling, sorting and filtering. Drag a column edge to change one.
+- **Rows load 500 at a time.** `f4dataprqt.pageSize` now defaults to `500` instead of `100`, so a new view shows 500 rows from the first fetch and scrolling needs fewer round-trips.
+- Local `.csv` and `.parquet` files are no longer included in the packaged extension.
+
+### Fixed
+- Translated the remaining English texts in the data viewer (columns panel title, schema overview, sheet and statement counts, copy messages, empty results, cell window). The **Generate stats for all columns** button is centered in the columns panel.
+
 ## [0.0.35] - 2026-12-02
 
 ### Added

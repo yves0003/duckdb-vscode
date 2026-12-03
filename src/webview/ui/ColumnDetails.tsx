@@ -3,6 +3,7 @@ import type { ColumnStats } from '../types';
 import { Histogram } from './Histogram';
 import { TimeSeriesChart } from './TimeSeriesChart';
 import { formatCount } from '../utils/format';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { l10n } from '../l10n';
 
 /**
@@ -168,43 +169,76 @@ function NumericDistribution({ stats, histogram }: NumericDistributionProps) {
   );
 }
 
-export function MiniTopValues({ data, total }: { data: { value: string; count: number; type: 'top_n' | 'other' }[]; total: number }) {
-  const topItems = data.filter(d => d.type === 'top_n').slice(0, 10);
-  const otherItem = data.find(d => d.type === 'other');
-  const maxCount = Math.max(...topItems.map(d => d.count), otherItem?.count ?? 0);
-  
+type TopValue = { value: string; count: number; type: 'top_n' | 'other'; distinct?: number };
+
+/** Values shown before the "Other" row. */
+const VISIBLE_TOP_VALUES = 10;
+
+export function MiniTopValues({ data, total }: { data: TopValue[]; total: number }) {
+  const [showOthers, setShowOthers] = useState(false);
+  const allTop = data.filter(d => d.type === 'top_n');
+  const topItems = allTop.slice(0, VISIBLE_TOP_VALUES);
+  const moreItems = allTop.slice(VISIBLE_TOP_VALUES);
+  // Values the stats query did not return (beyond its limit).
+  const remainder = data.find(d => d.type === 'other');
+
+  // "Other" = everything after the first ten values.
+  const otherCount = moreItems.reduce((sum, d) => sum + d.count, 0) + (remainder?.count ?? 0);
+  const otherDistinct = moreItems.length + (remainder?.distinct ?? 0);
+  const canExpand = moreItems.length > 0;
+  const maxCount = Math.max(...topItems.map(d => d.count), otherCount);
+
+  const renderRow = (item: TopValue, key: React.Key) => (
+    <div key={key} className="mini-top-value">
+      <div className="mini-top-value-bar-bg">
+        <div
+          className="mini-top-value-bar"
+          style={{ width: `${(item.count / maxCount) * 100}%` }}
+        />
+      </div>
+      <span className="mini-top-value-label" title={item.value}>
+        {item.value.length > 15 ? item.value.slice(0, 15) + '…' : item.value}
+      </span>
+      <span className="mini-top-value-stats">
+        <span className="mini-top-value-count">{formatCount(item.count)}</span>
+        <span className="mini-top-value-pct">({((item.count / total) * 100).toFixed(0)}%)</span>
+      </span>
+    </div>
+  );
+
   return (
     <div className="mini-top-values">
-      {topItems.map((item, idx) => (
-        <div key={idx} className="mini-top-value">
+      {topItems.map((item, idx) => renderRow(item, idx))}
+      {otherCount > 0 && (
+        <div
+          className={`mini-top-value other ${canExpand ? 'expandable' : ''}`}
+          onClick={canExpand ? () => setShowOthers((v) => !v) : undefined}
+          title={canExpand ? (showOthers ? l10n.t("Hide the other values") : l10n.t("Show the other values")) : undefined}
+        >
           <div className="mini-top-value-bar-bg">
-            <div 
-              className="mini-top-value-bar" 
-              style={{ width: `${(item.count / maxCount) * 100}%` }}
+            <div
+              className="mini-top-value-bar other"
+              style={{ width: `${(otherCount / maxCount) * 100}%` }}
             />
           </div>
-          <span className="mini-top-value-label" title={item.value}>
-            {item.value.length > 15 ? item.value.slice(0, 15) + '…' : item.value}
+          <span className="mini-top-value-label other">
+            {canExpand && (showOthers ? <ChevronDown size={10} /> : <ChevronRight size={10} />)}
+            {l10n.t("Other ({0} values)", otherDistinct.toLocaleString())}
           </span>
           <span className="mini-top-value-stats">
-            <span className="mini-top-value-count">{formatCount(item.count)}</span>
-            <span className="mini-top-value-pct">({((item.count / total) * 100).toFixed(0)}%)</span>
+            <span className="mini-top-value-count">{formatCount(otherCount)}</span>
+            <span className="mini-top-value-pct">({((otherCount / total) * 100).toFixed(0)}%)</span>
           </span>
         </div>
-      ))}
-      {otherItem && otherItem.count > 0 && (
-        <div className="mini-top-value other">
-          <div className="mini-top-value-bar-bg">
-            <div 
-              className="mini-top-value-bar other" 
-              style={{ width: `${(otherItem.count / maxCount) * 100}%` }}
-            />
-          </div>
-          <span className="mini-top-value-label other">{l10n.t("Other")}</span>
-          <span className="mini-top-value-stats">
-            <span className="mini-top-value-count">{formatCount(otherItem.count)}</span>
-            <span className="mini-top-value-pct">({((otherItem.count / total) * 100).toFixed(0)}%)</span>
-          </span>
+      )}
+      {showOthers && canExpand && (
+        <div className="mini-top-values-more">
+          {moreItems.map((item, idx) => renderRow(item, idx))}
+          {remainder && remainder.count > 0 && (
+            <div className="mini-top-values-remainder">
+              {l10n.t("+ {0} more values ({1} rows) not listed", (remainder.distinct ?? 0).toLocaleString(), formatCount(remainder.count))}
+            </div>
+          )}
         </div>
       )}
     </div>

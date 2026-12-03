@@ -60,7 +60,7 @@ export function ContainerOverview({ metadata }: ContainerOverviewProps) {
         </div>
         <div className="file-overview-stats">
           <span className="file-overview-stat">
-            {tables.length} {tables.length === 1 ? 'sheet' : 'sheets'}
+            {tables.length === 1 ? l10n.t("1 sheet") : l10n.t("{0} sheets", tables.length)}
           </span>
           <span className="file-overview-stat-sep">&middot;</span>
           <span className="file-overview-stat">

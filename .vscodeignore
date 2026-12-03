@@ -25,3 +25,7 @@ resources/*.gif
 # Exclude node_modules except @duckdb (native bindings needed at runtime)
 node_modules/**
 !node_modules/@duckdb/**
+
+# Local test data
+**/*.csv
+**/*.parquet

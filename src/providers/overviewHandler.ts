@@ -7,7 +7,7 @@
  * each provider only needs to supply a thin DataSource adapter.
  */
 import * as vscode from "vscode";
-import { trackResultsPanel, webviewL10nAttribute } from "../services/resultsPanels";
+import { trackResultsPanel, webviewBodyAttributes } from "../services/resultsPanels";
 import {
   getDuckDBService,
   collectCacheIds,
@@ -120,7 +120,7 @@ export function setupOverviewWebview(
   options: OverviewWebviewOptions = {}
 ): void {
   const config = vscode.workspace.getConfiguration("f4dataprqt");
-  const pageSize = config.get<number>("pageSize", 100);
+  const pageSize = config.get<number>("pageSize", 500);
   const maxCopyRows = config.get<number>("maxCopyRows", 50000);
   const db = getDuckDBService();
   const autoLoad = options.autoLoad;
@@ -655,7 +655,7 @@ export function setupMultiTableOverviewWebview(
   multiSource: MultiTableDataSource
 ): void {
   const config = vscode.workspace.getConfiguration("f4dataprqt");
-  const pageSize = config.get<number>("pageSize", 1000);
+  const pageSize = config.get<number>("pageSize", 500);
   const maxCopyRows = config.get<number>("maxCopyRows", 50000);
   const db = getDuckDBService();
 
@@ -1071,7 +1071,7 @@ export function getWebviewHtml(scriptUri: vscode.Uri): string {
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src ${scriptUri.scheme}:;">
   <title>DuckDB Data Viewer</title>
 </head>
-<body ${webviewL10nAttribute()}>
+<body ${webviewBodyAttributes()}>
   <div id="root"></div>
   <script src="${scriptUri}"></script>
 </body>

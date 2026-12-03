@@ -29,7 +29,7 @@ import {
   ExtensionNode,
 } from "./explorer/ExtensionsExplorer";
 import { getHistoryService } from "./services/historyService";
-import { postToActiveResultsPanel } from "./services/resultsPanels";
+import { GRID_SETTINGS, gridSettings, postToActiveResultsPanel, postToAllResultsPanels } from "./services/resultsPanels";
 import {
   registerSqlCodeLens,
   SqlCodeLensProvider,
@@ -327,7 +327,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
   // Get settings
   const getPageSize = () =>
-    vscode.workspace.getConfiguration("f4dataprqt").get<number>("pageSize", 1000);
+    vscode.workspace.getConfiguration("f4dataprqt").get<number>("pageSize", 500);
   const getMaxCopyRows = () =>
     vscode.workspace
       .getConfiguration("f4dataprqt")
@@ -2821,6 +2821,9 @@ export async function activate(context: vscode.ExtensionContext) {
   );
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((e) => {
+      if (GRID_SETTINGS.some((key) => e.affectsConfiguration(`f4dataprqt.${key}`))) {
+        postToAllResultsPanels({ type: "gridSettings", settings: gridSettings() });
+      }
       if (e.affectsConfiguration("f4dataprqt.fileViewer")) {
         syncEditorAssociations().catch((err) =>
           console.error("🦆 Failed to sync editor associations:", err),

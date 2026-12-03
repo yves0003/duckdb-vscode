@@ -3,7 +3,7 @@
  * Handles panel creation, caching, message passing, and export operations
  */
 import * as vscode from "vscode";
-import { trackResultsPanel, webviewL10nAttribute } from "./resultsPanels";
+import { trackResultsPanel, webviewBodyAttributes } from "./resultsPanels";
 import * as path from "path";
 import {
   getDuckDBService,
@@ -946,7 +946,7 @@ function getWebviewHtml(scriptUri: vscode.Uri): string {
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src ${scriptUri.scheme}:;">
   <title>DuckDB Results</title>
 </head>
-<body ${webviewL10nAttribute()}>
+<body ${webviewBodyAttributes()}>
   <div id="root"></div>
   <script src="${scriptUri}"></script>
 </body>

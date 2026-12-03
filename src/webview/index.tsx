@@ -39,7 +39,7 @@ function App() {
     result: null,
     fileMetadata: null,
     containerMetadata: null,
-    pageSize: 1000,
+    pageSize: 500,
     maxCopyRows: 50000,
     editable: false,
   });
