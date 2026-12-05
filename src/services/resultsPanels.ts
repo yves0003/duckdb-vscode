@@ -18,11 +18,12 @@ export function postToAllResultsPanels(message: unknown): void {
   }
 }
 
-/** Settings that change how the results grid looks. */
+/** Settings that change how the results grid and column stats look. */
 export const GRID_SETTINGS = [
   "fileViewer.fontSize",
   "fileViewer.cellPaddingVertical",
   "fileViewer.cellPaddingHorizontal",
+  "fileViewer.statsDecimals",
 ] as const;
 
 /**
@@ -33,6 +34,7 @@ export function gridSettings(): {
   fontSize: number;
   cellPaddingVertical: number;
   cellPaddingHorizontal: number;
+  statsDecimals: number;
 } {
   const config = vscode.workspace.getConfiguration("f4dataprqt");
   const num = (key: string, fallback: number) => {
@@ -43,6 +45,7 @@ export function gridSettings(): {
     fontSize: num("fileViewer.fontSize", 10),
     cellPaddingVertical: num("fileViewer.cellPaddingVertical", 2),
     cellPaddingHorizontal: num("fileViewer.cellPaddingHorizontal", 6),
+    statsDecimals: num("fileViewer.statsDecimals", 2),
   };
 }
 

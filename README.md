@@ -207,6 +207,10 @@ Font size in pixels of the data grid, in the data viewer and in query results (d
 
 Space in pixels around the value in each grid cell: above and below (default: `2`) and left and right (default: `6`). Raise them for a more spacious grid. Open grids update immediately.
 
+#### `f4dataprqt.fileViewer.statsDecimals`
+
+Maximum number of digits after the decimal point in column stats: min, max, percentiles, mean, standard deviation and sum (default: `2`, range: 0–10). Open panels update immediately.
+
 #### `f4dataprqt.fileViewer.openMode`
 
 Landing view when opening a data file (default: `"data"`).

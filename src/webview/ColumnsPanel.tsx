@@ -423,8 +423,8 @@ function ColumnRow({ summary, isExpanded, onClick, stats, isLoading, error, high
         <span className="column-name">
           <FuzzyHighlight text={summary.name} indices={highlightPositions} />
         </span>
-        <span className="column-distinct" title={l10n.t("Distinct values")}>
-          {hasSummary ? summary.distinctCount.toLocaleString() : '—'}
+        <span className="column-distinct" title={l10n.t("Distinct values (estimate)")}>
+          {hasSummary ? `~${summary.distinctCount.toLocaleString()}` : '—'}
         </span>
         <span className="column-null-pct" title={l10n.t("% null")}>
           {hasSummary && summary.nullPercent > 0 ? `${summary.nullPercent.toFixed(1)}%` : '—'}

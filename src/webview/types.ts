@@ -158,6 +158,7 @@ export interface ColumnStats {
   // Numeric-specific
   mean?: number;
   stddev?: number;
+  sum?: number;
   quantiles?: {
     q05?: number;
     q25?: number;

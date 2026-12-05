@@ -2,7 +2,7 @@
   "name": "f4dataparq",
   "displayName": "f4data parquet",
   "description": "%extension.description%",
-  "version": "0.0.36",
+  "version": "0.0.37",
   "publisher": "yves0003",
   "icon": "resources/icon.png",
   "repository": {
@@ -932,6 +932,13 @@
           "minimum": 0,
           "maximum": 30,
           "markdownDescription": "%config.fileViewer.cellPaddingHorizontal.markdownDescription%"
+        },
+        "f4dataprqt.fileViewer.statsDecimals": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0,
+          "maximum": 10,
+          "markdownDescription": "%config.fileViewer.statsDecimals.markdownDescription%"
         },
         "f4dataprqt.fileViewer.enableEditing": {
           "type": "boolean",

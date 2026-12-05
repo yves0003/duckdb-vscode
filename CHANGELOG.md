@@ -4,6 +4,21 @@ All notable changes to the "duckdb" extension will be documented in this file.
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [0.0.37] - 2026-12-05
+
+### Added
+- **Decimal places in column stats.** The new `f4dataprqt.fileViewer.statsDecimals` setting (default `2`) sets how many digits are shown after the decimal point for min, max, percentiles, mean, standard deviation and sum. Stats numbers now also use the separators of VS Code's display language (for example `1 234,56` in French).
+
+### Changed
+- **Sum in numeric column stats.** The stats of a numeric column now include the sum of its values (null values ignored), next to the mean and standard deviation. It respects the active filters.
+- **One value per line in column stats.** Total, non-null, null, unique, min and max are listed one per line instead of two per line, like the numeric stats table.
+- **Row numbers stay visible when scrolling sideways.** The row-number column is frozen on the left edge of the grid, like in a spreadsheet, with a light shadow marking the edge.
+
+### Fixed
+- **Top values use the panel's width.** Values were always cut after 15 characters; they now show in full and are only shortened with "…" when the panel is too narrow (hover for the full value).
+- **Clearer about which stats are estimates.** Only the percentiles (marked ≈) and the distinct counts in the column list and schema overview (marked ~) are approximate. The "~" is removed from the exact distinct count in a column's detailed stats, and the stats table is titled "Statistics" instead of "Approx. Statistics". The "Unique" header of the schema overview is translated.
+- **Integer columns starting with 0 or 1 were treated as yes/no columns in the stats**, so they showed top values instead of the mean, quantiles, histogram and sum. The stats now use the column's real type when it is numeric.
+
 ## [0.0.36] - 2026-12-03
 
 ### Added

@@ -1,6 +1,7 @@
 /**
- * Display settings of the results grid (`f4dataprqt.fileViewer.fontSize`,
- * `cellPaddingVertical` and `cellPaddingHorizontal`).
+ * Display settings of the results grid and column stats
+ * (`f4dataprqt.fileViewer.fontSize`, `cellPaddingVertical`,
+ * `cellPaddingHorizontal` and `statsDecimals`).
  *
  * The extension puts them in the page's `data-grid` attribute as JSON and
  * posts `{ type: 'gridSettings', settings }` when one of them changes.
@@ -14,12 +15,15 @@ export interface GridSettings {
   cellPaddingVertical: number;
   /** Space left and right of the value in a cell, in px. */
   cellPaddingHorizontal: number;
+  /** Maximum digits after the decimal point in column stats. */
+  statsDecimals: number;
 }
 
 export const DEFAULT_GRID_SETTINGS: GridSettings = {
   fontSize: 10,
   cellPaddingVertical: 2,
   cellPaddingHorizontal: 6,
+  statsDecimals: 2,
 };
 
 function clean(raw: unknown): GridSettings {
@@ -30,6 +34,8 @@ function clean(raw: unknown): GridSettings {
     fontSize: num(r.fontSize, DEFAULT_GRID_SETTINGS.fontSize),
     cellPaddingVertical: num(r.cellPaddingVertical, DEFAULT_GRID_SETTINGS.cellPaddingVertical),
     cellPaddingHorizontal: num(r.cellPaddingHorizontal, DEFAULT_GRID_SETTINGS.cellPaddingHorizontal),
+    // Intl accepts 0–20 fraction digits.
+    statsDecimals: Math.min(20, Math.round(num(r.statsDecimals, DEFAULT_GRID_SETTINGS.statsDecimals))),
   };
 }
 

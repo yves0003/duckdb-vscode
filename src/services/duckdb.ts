@@ -105,6 +105,8 @@ export interface ColumnStats {
   // Numeric-specific
   mean?: number;
   stddev?: number;
+  /** Sum of the non-null values (numeric columns). */
+  sum?: number;
   quantiles?: {
     q05?: number;
     q25?: number;
@@ -342,6 +344,13 @@ export function getStatementType(sql: string): StatementType {
  * DuckDB Service - manages database connections, query execution, and result caching.
  * Uses temp tables to cache results for pagination, sorting, and export.
  */
+/** True for DuckDB integer, floating-point and decimal type names. */
+function isNumericTypeName(typeName: unknown): boolean {
+  return /^(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|UTINYINT|USMALLINT|UINTEGER|UBIGINT|UHUGEINT|FLOAT|REAL|DOUBLE|DECIMAL)\b/i.test(
+    String(typeName ?? "")
+  );
+}
+
 /** Most frequent values returned per column by the column stats. */
 const TOP_VALUES_LIMIT = 500;
 
@@ -1367,7 +1376,8 @@ export class DuckDBService {
             OR TRY_CAST(${escapedCol} AS TIMESTAMP) IS NOT NULL THEN 'date'
           WHEN TRY_CAST(${escapedCol} AS DOUBLE) IS NOT NULL THEN 'numeric'
           ELSE 'string'
-        END as col_type
+        END as col_type,
+        typeof(${escapedCol}) as declared_type
       FROM "${cacheId}" 
       WHERE ${escapedCol} IS NOT NULL ${
       whereClause ? `AND (${whereClause})` : ""
@@ -1379,8 +1389,13 @@ export class DuckDBService {
       string,
       unknown
     >[];
-    const detectedType =
-      typeCheckRows.length > 0 ? String(typeCheckRows[0].col_type) : "string";
+    // A numeric column type wins over the guess from the first value, which
+    // would take an integer column starting with 0 or 1 for a boolean.
+    const detectedType = isNumericTypeName(typeCheckRows[0]?.declared_type)
+      ? "numeric"
+      : typeCheckRows.length > 0
+        ? String(typeCheckRows[0].col_type)
+        : "string";
 
     const isBoolean = detectedType === "boolean";
     const isDate = detectedType === "date";
@@ -1411,7 +1426,7 @@ export class DuckDBService {
   }
 
   /**
-   * Add numeric-specific stats (mean, stddev, quantiles, histogram)
+   * Add numeric-specific stats (sum, mean, stddev, quantiles, histogram)
    */
   private async addNumericStats(
     stats: ColumnStats,
@@ -1429,6 +1444,7 @@ export class DuckDBService {
     // Get descriptive statistics
     const numericSql = `
       SELECT 
+        SUM(${escapedCol})::DOUBLE as sum_val,
         AVG(${escapedCol}) as mean_val,
         STDDEV(${escapedCol}) as stddev_val,
         approx_quantile(${escapedCol}, [0.05, 0.25, 0.5, 0.75, 0.95]) as quantiles
@@ -1443,6 +1459,9 @@ export class DuckDBService {
         unknown
       >;
 
+      if (numRow.sum_val !== null && numRow.sum_val !== undefined) {
+        stats.sum = Number(numRow.sum_val);
+      }
       if (numRow.mean_val != null) {
         stats.mean = Number(numRow.mean_val);
       }
@@ -1980,7 +1999,8 @@ export class DuckDBService {
             OR TRY_CAST(${escapedCol} AS TIMESTAMP) IS NOT NULL THEN 'date'
           WHEN TRY_CAST(${escapedCol} AS DOUBLE) IS NOT NULL THEN 'numeric'
           ELSE 'string'
-        END as col_type
+        END as col_type,
+        typeof(${escapedCol}) as declared_type
       FROM ${source} 
       WHERE ${escapedCol} IS NOT NULL
       LIMIT 1
@@ -1990,8 +2010,13 @@ export class DuckDBService {
       string,
       unknown
     >[];
-    const detectedType =
-      typeCheckRows.length > 0 ? String(typeCheckRows[0].col_type) : "string";
+    // A numeric column type wins over the guess from the first value, which
+    // would take an integer column starting with 0 or 1 for a boolean.
+    const detectedType = isNumericTypeName(typeCheckRows[0]?.declared_type)
+      ? "numeric"
+      : typeCheckRows.length > 0
+        ? String(typeCheckRows[0].col_type)
+        : "string";
 
     const isBoolean = detectedType === "boolean";
     const isDate = detectedType === "date";
@@ -2136,7 +2161,8 @@ export class DuckDBService {
             OR TRY_CAST(${escapedCol} AS TIMESTAMP) IS NOT NULL THEN 'date'
           WHEN TRY_CAST(${escapedCol} AS DOUBLE) IS NOT NULL THEN 'numeric'
           ELSE 'string'
-        END as col_type
+        END as col_type,
+        typeof(${escapedCol}) as declared_type
       FROM ${src}
       WHERE ${escapedCol} IS NOT NULL
       LIMIT 1
@@ -2146,8 +2172,13 @@ export class DuckDBService {
       string,
       unknown
     >[];
-    const detectedType =
-      typeCheckRows.length > 0 ? String(typeCheckRows[0].col_type) : "string";
+    // A numeric column type wins over the guess from the first value, which
+    // would take an integer column starting with 0 or 1 for a boolean.
+    const detectedType = isNumericTypeName(typeCheckRows[0]?.declared_type)
+      ? "numeric"
+      : typeCheckRows.length > 0
+        ? String(typeCheckRows[0].col_type)
+        : "string";
 
     const isBoolean = detectedType === "boolean";
     const isDate = detectedType === "date";
@@ -2305,7 +2336,8 @@ export class DuckDBService {
             OR TRY_CAST(${escapedCol} AS TIMESTAMP) IS NOT NULL THEN 'date'
           WHEN TRY_CAST(${escapedCol} AS DOUBLE) IS NOT NULL THEN 'numeric'
           ELSE 'string'
-        END as col_type
+        END as col_type,
+        typeof(${escapedCol}) as declared_type
       FROM ${qualifiedName} 
       WHERE ${escapedCol} IS NOT NULL
       LIMIT 1
@@ -2315,8 +2347,13 @@ export class DuckDBService {
       string,
       unknown
     >[];
-    const detectedType =
-      typeCheckRows.length > 0 ? String(typeCheckRows[0].col_type) : "string";
+    // A numeric column type wins over the guess from the first value, which
+    // would take an integer column starting with 0 or 1 for a boolean.
+    const detectedType = isNumericTypeName(typeCheckRows[0]?.declared_type)
+      ? "numeric"
+      : typeCheckRows.length > 0
+        ? String(typeCheckRows[0].col_type)
+        : "string";
 
     const isBoolean = detectedType === "boolean";
     const isDate = detectedType === "date";

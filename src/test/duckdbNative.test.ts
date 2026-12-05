@@ -214,6 +214,11 @@ describe("Direct Parquet reads", () => {
     const stats = await service.getCacheColumnStats(meta.cacheId, "g");
     assert.strictEqual(stats.total, 2000);
     assert.strictEqual(stats.nullCount, 200);
+    // id = 0..1999, so the sum is 1999 × 2000 / 2. Its first value is 0,
+    // which must not make the integer column pass for a boolean.
+    const idStats = await service.getCacheColumnStats(meta.cacheId, "id");
+    assert.strictEqual(idStats.type, "numeric");
+    assert.strictEqual(idStats.sum, 1999000);
     const distinct = await service.getColumnDistinctValues(meta.cacheId, "g");
     assert.strictEqual(distinct.length, 5);
     const summaries = await service.getCacheColumnSummaries(meta.cacheId);

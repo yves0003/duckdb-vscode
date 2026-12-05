@@ -5,12 +5,22 @@ import { TimeSeriesChart } from './TimeSeriesChart';
 import { formatCount } from '../utils/format';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { l10n } from '../l10n';
+import { useGridSettings } from '../gridSettings';
+
+/**
+ * Formats a stat value with at most `decimals` digits after the decimal
+ * point (fileViewer.statsDecimals), using VS Code's display language.
+ */
+function formatStat(value: number, decimals: number): string {
+  return value.toLocaleString(document.documentElement.lang || undefined, { maximumFractionDigits: decimals });
+}
 
 /**
  * Detailed column statistics view — shared between ColumnsPanel and FileOverview.
  * Shows stats grid, histograms, time series charts, and top values depending on type.
  */
 export function ColumnDetails({ stats, inferredType }: { stats: ColumnStats; inferredType: string }) {
+  const { statsDecimals } = useGridSettings();
   const isNumeric = stats.type === 'numeric' && (stats.mean !== undefined || stats.quantiles !== undefined);
   const isDate = stats.type === 'date' && stats.timeseries;
   
@@ -34,7 +44,7 @@ export function ColumnDetails({ stats, inferredType }: { stats: ColumnStats; inf
         </div>
         <div className="column-stat">
           <span className="column-stat-label">{l10n.t("Unique")}</span>
-          <span className="column-stat-value">~{stats.unique.toLocaleString()}</span>
+          <span className="column-stat-value">{stats.unique.toLocaleString()}</span>
         </div>
       </div>
       
@@ -48,6 +58,7 @@ export function ColumnDetails({ stats, inferredType }: { stats: ColumnStats; inf
         <NumericDistribution 
           stats={stats}
           histogram={stats.histogram}
+          statsDecimals={statsDecimals}
         />
       ) : (!isDate && !isComplexType && (stats.min !== null || stats.max !== null)) ? (
         <div className="column-stats-grid">
@@ -63,7 +74,7 @@ export function ColumnDetails({ stats, inferredType }: { stats: ColumnStats; inf
             <div className="column-stat">
               <span className="column-stat-label">{l10n.t("Mean")}</span>
               <span className="column-stat-value">
-                {stats.mean.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                {formatStat(stats.mean, statsDecimals)}
               </span>
             </div>
           )}
@@ -71,7 +82,15 @@ export function ColumnDetails({ stats, inferredType }: { stats: ColumnStats; inf
             <div className="column-stat">
               <span className="column-stat-label">{l10n.t("Std Dev")}</span>
               <span className="column-stat-value">
-                {stats.stddev.toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                {formatStat(stats.stddev, statsDecimals)}
+              </span>
+            </div>
+          )}
+          {stats.sum !== undefined && (
+            <div className="column-stat">
+              <span className="column-stat-label">{l10n.t("Sum")}</span>
+              <span className="column-stat-value">
+                {formatStat(stats.sum, statsDecimals)}
               </span>
             </div>
           )}
@@ -92,9 +111,10 @@ export function ColumnDetails({ stats, inferredType }: { stats: ColumnStats; inf
 interface NumericDistributionProps {
   stats: ColumnStats;
   histogram: { bucket: string; count: number }[];
+  statsDecimals: number;
 }
 
-function NumericDistribution({ stats, histogram }: NumericDistributionProps) {
+function NumericDistribution({ stats, histogram, statsDecimals }: NumericDistributionProps) {
   const [highlightValue, setHighlightValue] = useState<number | null>(null);
   const [highlightRange, setHighlightRange] = useState<[number, number] | null>(null);
   
@@ -102,18 +122,20 @@ function NumericDistribution({ stats, histogram }: NumericDistributionProps) {
   const max = stats.max !== null ? Number(stats.max) : null;
   
   const formatVal = (v: number | undefined) => 
-    v !== undefined ? v.toLocaleString(undefined, { maximumFractionDigits: 2 }) : '—';
+    v !== undefined ? formatStat(v, statsDecimals) : '—';
   
-  const statRows: { key: string; label: string; value: number | undefined; isRange?: [number, number] }[] = [
+  // Only the percentiles are estimates (approx_quantile); the rest is exact.
+  const statRows: { key: string; label: string; value: number | undefined; approx?: boolean; isRange?: [number, number] }[] = [
     { key: 'min', label: l10n.t('Min'), value: min ?? undefined },
     { key: 'max', label: l10n.t('Max'), value: max ?? undefined },
-    { key: 'q05', label: l10n.t('5th %'), value: stats.quantiles?.q05 },
-    { key: 'q25', label: l10n.t('25th %'), value: stats.quantiles?.q25 },
-    { key: 'q50', label: l10n.t('50th % (median)'), value: stats.quantiles?.q50 },
-    { key: 'q75', label: l10n.t('75th %'), value: stats.quantiles?.q75 },
-    { key: 'q95', label: l10n.t('95th %'), value: stats.quantiles?.q95 },
+    { key: 'q05', label: l10n.t('5th %'), value: stats.quantiles?.q05, approx: true },
+    { key: 'q25', label: l10n.t('25th %'), value: stats.quantiles?.q25, approx: true },
+    { key: 'q50', label: l10n.t('50th % (median)'), value: stats.quantiles?.q50, approx: true },
+    { key: 'q75', label: l10n.t('75th %'), value: stats.quantiles?.q75, approx: true },
+    { key: 'q95', label: l10n.t('95th %'), value: stats.quantiles?.q95, approx: true },
     { key: 'mean', label: l10n.t('Mean'), value: stats.mean },
     { key: 'stddev', label: l10n.t('Std Dev'), value: stats.stddev },
+    { key: 'sum', label: l10n.t('Sum'), value: stats.sum },
   ];
   
   const iqrRange: [number, number] | undefined = 
@@ -134,7 +156,7 @@ function NumericDistribution({ stats, histogram }: NumericDistributionProps) {
       />
       
       <div className="stats-table">
-        <div className="stats-table-header">{l10n.t("Approx. Statistics")}</div>
+        <div className="stats-table-header">{l10n.t("Statistics")}</div>
         {statRows.map((row, idx) => (
           <div 
             key={idx}
@@ -145,6 +167,11 @@ function NumericDistribution({ stats, histogram }: NumericDistributionProps) {
                   setHighlightValue(row.value);
                   setHighlightRange(iqrRange);
                 } 
+                else if (row.key === 'sum') {
+                  // The sum is not a point of the distribution: nothing to highlight.
+                  setHighlightValue(null);
+                  setHighlightRange(null);
+                }
                 else if (row.key === 'stddev' && stats.mean !== undefined && stats.stddev !== undefined) {
                   setHighlightValue(null);
                   setHighlightRange([stats.mean - stats.stddev, stats.mean]);
@@ -160,7 +187,12 @@ function NumericDistribution({ stats, histogram }: NumericDistributionProps) {
               setHighlightRange(null);
             }}
           >
-            <span className="stats-table-label">{row.label}</span>
+            <span
+              className="stats-table-label"
+              title={row.approx ? l10n.t("Estimate: percentiles are approximated without sorting every value") : undefined}
+            >
+              {row.approx ? `${row.label} ≈` : row.label}
+            </span>
             <span className="stats-table-value">{formatVal(row.value)}</span>
           </div>
         ))}
@@ -197,7 +229,7 @@ export function MiniTopValues({ data, total }: { data: TopValue[]; total: number
         />
       </div>
       <span className="mini-top-value-label" title={item.value}>
-        {item.value.length > 15 ? item.value.slice(0, 15) + '…' : item.value}
+        {item.value}
       </span>
       <span className="mini-top-value-stats">
         <span className="mini-top-value-count">{formatCount(item.count)}</span>

@@ -1112,6 +1112,40 @@ tr.row-selected td.row-number {
   color: var(--accent-blue);
 }
 
+/* Frozen row-number column.
+ *
+ * The row numbers stay on the left edge while scrolling sideways. The corner
+ * header is sticky both ways and sits above the other headers. Highlight
+ * colours can be translucent, so they are layered over the opaque column
+ * background instead of replacing it (values would show through otherwise).
+ * With border-collapse, a sticky cell loses its border while scrolling, so
+ * the separator is drawn as an inset shadow, plus a faint drop shadow. */
+.results-grid td.row-number,
+.results-grid th.row-number-header {
+  position: sticky;
+  left: 0;
+  border-right: none;
+  box-shadow: inset -1px 0 0 var(--border), 2px 0 3px -2px rgba(0, 0, 0, 0.35);
+}
+
+.results-grid td.row-number {
+  z-index: 1;
+  background: var(--bg-secondary);
+}
+
+.results-grid th.row-number-header {
+  z-index: 2;
+  background: var(--bg-surface);
+}
+
+.results-grid td.row-number:hover {
+  background: linear-gradient(var(--bg-hover), var(--bg-hover)), var(--bg-secondary);
+}
+
+.results-grid tr.row-selected td.row-number {
+  background: linear-gradient(var(--selection-bg), var(--selection-bg)), var(--bg-secondary) !important;
+}
+
 /* Toast Notification */
 .toast {
   position: fixed;
@@ -2090,10 +2124,12 @@ button.stat-clickable.active .stat-value {
   gap: var(--space-md);
 }
 
+/* One value per line (Total, Non-null, Null, Unique, Min, Max…), like the
+   numeric stats table. */
 .column-stats-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--space-xs) var(--space-md);
+  grid-template-columns: 1fr;
+  gap: var(--space-xs);
 }
 
 .column-stat {
@@ -2653,6 +2689,9 @@ button.stat-clickable.active .stat-value {
 
 .mini-top-value-label {
   position: relative;
+  /* Shrink with the panel; the CSS ellipsis cuts only what does not fit
+     (the full value is in the tooltip). */
+  min-width: 0;
   font-size: var(--font-size-xs);
   color: var(--text-primary);
   font-family: var(--font-mono);

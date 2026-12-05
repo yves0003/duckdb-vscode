@@ -520,7 +520,7 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
               </th>
               <th className="file-overview-schema-type">{l10n.t("Type")}</th>
               <th className="file-overview-schema-unique">
-                {summariesLoading ? <div className="loading-spinner small" /> : 'Unique'}
+                {summariesLoading ? <div className="loading-spinner small" /> : l10n.t("Unique")}
               </th>
               <th className="file-overview-schema-null">
                 {summariesLoading ? <div className="loading-spinner small" /> : 'Null %'}
@@ -565,11 +565,15 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
                       </span>
                     </td>
                     <td className="file-overview-schema-type" onClick={() => handleToggleExpand(col.name)}>{col.type}</td>
-                    <td className="file-overview-schema-unique" onClick={() => handleToggleExpand(col.name)}>
+                    <td
+                      className="file-overview-schema-unique"
+                      onClick={() => handleToggleExpand(col.name)}
+                      title={summary ? l10n.t("Distinct values (estimate)") : undefined}
+                    >
                       {summariesLoading ? (
                         <span className="file-overview-skeleton" />
                       ) : summary ? (
-                        summary.distinctCount.toLocaleString()
+                        `~${summary.distinctCount.toLocaleString()}`
                       ) : '—'}
                     </td>
                     <td className="file-overview-schema-null" onClick={() => handleToggleExpand(col.name)}>
