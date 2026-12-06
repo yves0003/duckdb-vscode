@@ -2,7 +2,7 @@
   "name": "f4dataparq",
   "displayName": "f4data parquet",
   "description": "%extension.description%",
-  "version": "0.0.37",
+  "version": "0.0.38",
   "publisher": "yves0003",
   "icon": "resources/icon.png",
   "repository": {

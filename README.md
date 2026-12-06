@@ -47,6 +47,7 @@ Performance Note: When you execute a query, the extension copies the result into
 - **Virtualized infinite scroll** — Handle millions of rows efficiently; only visible rows live in the DOM
 - **Quick Column sorting** — Click headers to sort ASC/DESC
 - **Quick Column filtering** — Filter by values, ranges, or patterns
+- **Move columns** — Drag a column header, or a row of the columns panel, to change the display order. Only the view changes: nothing is re-queried, and exports keep the file's order. "order: modified" in the stats bar (or "Reset order" in the columns panel) restores the original order.
 - **Cell selection** — Click, Shift+click for ranges, copy to clipboard
 - **Cell expansion & editing** — Double-click to view full values (JSON syntax highlighted), or, with `f4dataprqt.fileViewer.enableEditing` turned on, edit and save back to the source file (parquet, csv, json, etc.)
 - **Editable SQL** — "View SQL" modals are now editors: tweak and press ⌘↵ to re-run

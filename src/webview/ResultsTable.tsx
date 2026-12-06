@@ -15,7 +15,7 @@ import {
 } from './ui/FilterBar';
 import { ColumnFilterPopover } from './ui/ColumnFilterPopover';
 import { formatValue, formatTableAsText } from './utils/format';
-import { Copy, Download, ExternalLink, ChevronDown, Filter, BarChart2, ArrowUp, ArrowDown, ChevronsUpDown, RefreshCw, Save } from 'lucide-react';
+import { Copy, Download, ExternalLink, ChevronDown, Filter, BarChart2, ArrowUp, ArrowDown, ChevronsUpDown, RefreshCw, Save, RotateCcw } from 'lucide-react';
 import { CopyButton } from './ui/CopyButton';
 import { IconButton } from './ui/IconButton';
 import { PopoverMenu } from './ui/PopoverMenu';
@@ -24,6 +24,7 @@ import { Toast } from './ui/Toast';
 import './styles.css';
 import { l10n } from './l10n';
 import { useGridSettings } from './gridSettings';
+import { applyColumnOrder, moveInOrder, COLUMN_DRAG_TYPE, type DropSide } from './utils/columnOrder';
 
 // Get VS Code API (exposed globally from index.tsx)
 function getVscodeApi() {
@@ -110,7 +111,21 @@ export function ResultsTable({
   isExpanded = true,
   onToggleExpand,
 }: ResultsTableProps) {
-  const { cacheId, sql, columns, columnTypes, totalRows, executionTime } = meta;
+  const { cacheId, sql, columns: sourceColumns, columnTypes: sourceColumnTypes, totalRows, executionTime } = meta;
+
+  // ---- Column order (display only) ----
+  // Columns dragged in the header or the Columns panel. Only the webview's
+  // order changes: rows are keyed by column name, so nothing is re-queried.
+  // Everything below uses `columns` / `columnTypes` in display order.
+  const [columnOrder, setColumnOrder] = useState<string[] | null>(null);
+  const columns = useMemo(() => applyColumnOrder(sourceColumns, columnOrder), [sourceColumns, columnOrder]);
+  const columnTypes = useMemo(() => {
+    const typeOf = new Map(sourceColumns.map((c, i) => [c, sourceColumnTypes[i]]));
+    return columns.map((c) => typeOf.get(c) ?? 'VARCHAR');
+  }, [columns, sourceColumns, sourceColumnTypes]);
+  const isColumnOrderChanged = columns.some((c, i) => c !== sourceColumns[i]);
+  const columnsRef = useRef(columns);
+  columnsRef.current = columns;
 
   // ---- Sort / filter state ----
   const [sort, setSort] = useState<{ column: string | null; direction: SortDirection }>({
@@ -205,6 +220,28 @@ export function ResultsTable({
   interface CellPosition { row: number; col: number; }
   interface Selection { start: CellPosition; end: CellPosition; }
   const [selection, setSelection] = useState<Selection | null>(null);
+
+  // Selections are column positions, so they are cleared when columns move.
+  const moveColumn = useCallback((column: string, target: string, side: DropSide) => {
+    const next = moveInOrder(columnsRef.current, column, target, side);
+    if (!next) return;
+    setColumnOrder(next);
+    setSelection(null);
+  }, []);
+  const resetColumnOrder = useCallback(() => {
+    setColumnOrder(null);
+    setSelection(null);
+  }, []);
+
+  // Header drag: the column being dragged and where it would land.
+  const draggedColumnRef = useRef<string | null>(null);
+  const [draggedColumn, setDraggedColumn] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ column: string; side: DropSide } | null>(null);
+  const endColumnDrag = useCallback(() => {
+    draggedColumnRef.current = null;
+    setDraggedColumn(null);
+    setDropTarget(null);
+  }, []);
 
   const toast = useToast();
 
@@ -494,7 +531,12 @@ export function ResultsTable({
           toast.show(l10n.t("Copy failed"));
         } else if (message.data) {
           const { columns: copyColumns, rows: copyRows, maxCopyRows: limit } = message.data;
-          const text = formatTableAsText(copyColumns, copyRows);
+          // Same columns, in the order shown in the grid.
+          const shown = columnsRef.current;
+          const ordered = shown.length === copyColumns.length && shown.every((c) => copyColumns.includes(c))
+            ? shown
+            : copyColumns;
+          const text = formatTableAsText(ordered, copyRows);
           navigator.clipboard.writeText(text).then(() => {
             const rowCount = copyRows.length;
             const label = rowCount >= limit
@@ -1010,8 +1052,8 @@ export function ResultsTable({
   // Font size and horizontal spacing are part of the key: changing them
   // re-measures the columns.
   const columnsKey = useMemo(
-    () => [gridFontSize, cellPaddingHorizontal, ...columns].join('\u0000'),
-    [columns, gridFontSize, cellPaddingHorizontal]
+    () => [gridFontSize, cellPaddingHorizontal, ...sourceColumns].join('\u0000'),
+    [sourceColumns, gridFontSize, cellPaddingHorizontal]
   );
   const [autoWidths, setAutoWidths] = useState<{ key: string; widths: Record<string, number> } | null>(null);
   const hasRenderedRows = visibleRows.some((r) => r.row !== null);
@@ -1096,7 +1138,10 @@ export function ResultsTable({
           loadingSummaries={loadingSummaries}
           summariesLoaded={summariesLoaded}
           onGenerateSummaries={requestColumnSummaries}
-          columnTypes={meta.columnTypes}
+          columnTypes={columnTypes}
+          onMoveColumn={moveColumn}
+          isColumnOrderChanged={isColumnOrderChanged}
+          onResetColumnOrder={resetColumnOrder}
         />
       )}
 
@@ -1164,6 +1209,17 @@ export function ResultsTable({
               <span className="stat-value">{sort.column} {sort.direction === 'asc' ? '↑' : '↓'}</span>
             </div>
           )}
+          {isColumnOrderChanged && (
+            <button
+              className="stat stat-clickable column-order-stat"
+              onClick={resetColumnOrder}
+              title={l10n.t("Columns were moved. Click to restore the original order")}
+            >
+              <span className="stat-label">{l10n.t("order")}</span>
+              <span className="stat-value">{l10n.t("modified")}</span>
+              <RotateCcw size={11} />
+            </button>
+          )}
           {selectionInfo && (
             <div className="stat">
               <span className="stat-label">{l10n.t("selected")}</span>
@@ -1188,7 +1244,7 @@ export function ResultsTable({
                 const tableRect = tableWrapperRef.current.getBoundingClientRect();
                 setFilterPopover({
                   column: columns[0],
-                  columnType: meta.columnTypes[0] || 'VARCHAR',
+                  columnType: columnTypes[0] || 'VARCHAR',
                   position: { top: rect.bottom - tableRect.top + 4, left: rect.left - tableRect.left },
                 });
                 setLoadingDistinct(true);
@@ -1242,7 +1298,7 @@ export function ResultsTable({
             <ColumnFilterPopover
               column={filterPopover.column}
               columnType={filterPopover.columnType}
-              columns={columns.map((col, idx) => ({ name: col, type: meta.columnTypes[idx] || 'VARCHAR' }))}
+              columns={columns.map((col, idx) => ({ name: col, type: columnTypes[idx] }))}
               distinctValues={distinctValues}
               cardinality={columnCardinality}
               isLoading={loadingDistinct}
@@ -1267,8 +1323,28 @@ export function ResultsTable({
                   const hasFilter = filterState.filters.some((f) => f.column === col);
                   return (
                     <ResizableHeader
-                      key={idx}
+                      key={col}
                       column={col}
+                      isDragged={draggedColumn === col}
+                      dropSide={dropTarget?.column === col ? dropTarget.side : null}
+                      onDragStart={() => {
+                        draggedColumnRef.current = col;
+                        setDraggedColumn(col);
+                      }}
+                      onDragOverSide={(side) => {
+                        const dragged = draggedColumnRef.current;
+                        if (!dragged) return false;
+                        if (dropTarget?.column !== col || dropTarget.side !== side) {
+                          setDropTarget(dragged === col ? null : { column: col, side });
+                        }
+                        return true;
+                      }}
+                      onDrop={(side) => {
+                        const dragged = draggedColumnRef.current;
+                        if (dragged) moveColumn(dragged, col, side);
+                        endColumnDrag();
+                      }}
+                      onDragEnd={endColumnDrag}
                       width={getColumnWidth(col)}
                       isSorted={sort.column === col}
                       sortDirection={sort.column === col ? sort.direction : null}
@@ -1279,7 +1355,7 @@ export function ResultsTable({
                       onSelect={(e) => handleColumnSelect(idx, e)}
                       hasStats={!!columnStatsMap[col]}
                       onOpenStats={() => openColumnStats(col)}
-                      onOpenFilter={(e) => handleOpenFilterPopover(col, meta.columnTypes[idx] || 'VARCHAR', e)}
+                      onOpenFilter={(e) => handleOpenFilterPopover(col, columnTypes[idx], e)}
                     />
                   );
                 })}
@@ -1332,7 +1408,7 @@ export function ResultsTable({
                         onDoubleClick={() => handleCellDoubleClick(index, colIdx)}
                         onContextMenu={() => handleCellContextMenu(index, colIdx)}
                       >
-                        <CellValue value={row[col]} />
+                        <CellValue value={row[col]} type={columnTypes[colIdx]} />
                       </td>
                     ))}
                   </tr>
@@ -1457,9 +1533,24 @@ interface ResizableHeaderProps {
   hasStats: boolean;
   onOpenStats: () => void;
   onOpenFilter?: (e: React.MouseEvent) => void;
+  /** This column is being dragged. */
+  isDragged: boolean;
+  /** A dragged column would land before or after this one. */
+  dropSide: DropSide | null;
+  onDragStart: () => void;
+  /** Returns false when no column is being dragged (e.g. a file). */
+  onDragOverSide: (side: DropSide) => boolean;
+  onDrop: (side: DropSide) => void;
+  onDragEnd: () => void;
 }
 
-function ResizableHeader({ column, width, isSorted, sortDirection, isSelected, hasFilter, onSort, onResize, onSelect, hasStats, onOpenStats, onOpenFilter }: ResizableHeaderProps) {
+/** Left or right half of the header under the cursor. */
+function sideOf(e: React.DragEvent<HTMLElement>): DropSide {
+  const rect = e.currentTarget.getBoundingClientRect();
+  return e.clientX < rect.left + rect.width / 2 ? 'before' : 'after';
+}
+
+function ResizableHeader({ column, width, isSorted, sortDirection, isSelected, hasFilter, onSort, onResize, onSelect, hasStats, onOpenStats, onOpenFilter, isDragged, dropSide, onDragStart, onDragOverSide, onDrop, onDragEnd }: ResizableHeaderProps) {
   const thRef = useRef<HTMLTableCellElement>(null);
   const [isResizing, setIsResizing] = useState(false);
 
@@ -1489,8 +1580,28 @@ function ResizableHeader({ column, width, isSorted, sortDirection, isSelected, h
   return (
     <th
       ref={thRef}
-      className={`${isSorted ? 'sorted' : ''} ${isResizing ? 'resizing' : ''} ${isSelected ? 'col-selected' : ''} ${hasFilter ? 'has-filter' : ''}`}
+      className={`${isSorted ? 'sorted' : ''} ${isResizing ? 'resizing' : ''} ${isSelected ? 'col-selected' : ''} ${hasFilter ? 'has-filter' : ''} ${isDragged ? 'col-dragging' : ''} ${dropSide ? `drop-${dropSide}` : ''}`}
       style={width ? { width, minWidth: width, maxWidth: width } : undefined}
+      // Drag the header to move the column. The resize handle cancels its
+      // mousedown, so resizing never starts a drag.
+      draggable={!isResizing}
+      title={l10n.t("Drag to move the column")}
+      onDragStart={(e) => {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData(COLUMN_DRAG_TYPE, column);
+        onDragStart();
+      }}
+      onDragOver={(e) => {
+        if (onDragOverSide(sideOf(e))) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+        }
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        onDrop(sideOf(e));
+      }}
+      onDragEnd={onDragEnd}
     >
       <div className="th-content">
         <span className="col-name" onClick={onSelect}>{column}</span>

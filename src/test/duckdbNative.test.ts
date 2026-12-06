@@ -59,6 +59,26 @@ describe("DuckDB native binding", () => {
     assert.deepStrictEqual(select.meta.columns, ["i"]);
   });
 
+  it("returns dates and times as DuckDB formats them", async () => {
+    const result = await service.executeQuery(
+      `SELECT DATE '2024-01-15' AS d, 'infinity'::DATE AS inf,
+        '-infinity'::TIMESTAMP AS ninf,
+        TIMESTAMP '2024-01-15 14:30:05.123456' AS ts, TIME '14:30:05' AS t,
+        INTERVAL 3 DAY AS i, [DATE '2024-01-15'] AS l`,
+      100
+    );
+    const { __rowid, ...row } = result.statements[0].page.rows[0];
+    assert.deepStrictEqual(row, {
+      d: "2024-01-15",
+      inf: "infinity",
+      ninf: "-infinity",
+      ts: "2024-01-15 14:30:05.123456",
+      t: "14:30:05",
+      i: "3 days",
+      l: ["2024-01-15"],
+    });
+  });
+
   it("reads a local CSV file by OS-native path", async () => {
     const sql = buildQueryFileSql(path.join(FIXTURES, "users.csv"));
     const rows = await service.query(sql);

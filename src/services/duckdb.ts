@@ -1,4 +1,17 @@
-import { DuckDBInstance, DuckDBConnection } from "@duckdb/node-api";
+import {
+  DuckDBInstance,
+  DuckDBConnection,
+  DuckDBTypeId,
+  DuckDBDateValue,
+  DuckDBTimestampValue,
+  DuckDBTimestampSecondsValue,
+  DuckDBTimestampMillisecondsValue,
+  DuckDBTimestampNanosecondsValue,
+  DuckDBTimestampTZValue,
+  JSDuckDBValueConverter,
+  type DuckDBValueConverter,
+  type DuckDBResultReader,
+} from "@duckdb/node-api";
 import * as os from "os";
 import * as path from "path";
 import * as fs from "fs";
@@ -735,8 +748,7 @@ export class DuckDBService {
         `SELECT * FROM "${cacheId}" LIMIT ${pageSize} OFFSET ${offset}`
       );
       const columns = reader.columnNames();
-      rows = reader
-        .getRowObjectsJS()
+      rows = readDisplayRows(reader)
         .map((row) => serializeRow(row as Record<string, unknown>, columns));
       totalRows = direct.totalRows;
     } else {
@@ -764,7 +776,7 @@ export class DuckDBService {
         );
         const columns = reader.columnNames();
         const byRowNumber = new Map<number, Record<string, unknown>>();
-        for (const raw of reader.getRowObjectsJS()) {
+        for (const raw of readDisplayRows(reader)) {
           const row = serializeRow(raw as Record<string, unknown>, columns);
           const rowNumber = Number(row.__frn);
           delete row.__frn;
@@ -869,7 +881,7 @@ export class DuckDBService {
     const reader = await this.connection.runAndReadAll(sql);
     const columns = reader.columnNames();
     const columnTypes = reader.columnTypes().map((t) => t.toString());
-    const rawRows = reader.getRowObjectsJS();
+    const rawRows = readDisplayRows(reader);
     const rows = rawRows.map((row) =>
       serializeRow(row as Record<string, unknown>, columns)
     );
@@ -999,7 +1011,7 @@ export class DuckDBService {
 
       const reader = await this.connection.runAndReadAll(sql);
       const columns = reader.columnNames();
-      const rawRows = reader.getRowObjectsJS();
+      const rawRows = readDisplayRows(reader);
       const rows = rawRows.map((row) =>
         serializeRow(row as Record<string, unknown>, columns)
       );
@@ -1068,7 +1080,7 @@ export class DuckDBService {
     const reader = await this.connection.runAndReadAll(
       `SELECT "${escCol}" AS v FROM "${cacheId}" WHERE rowid = ${rowid}`
     );
-    const rows = reader.getRowObjectsJS();
+    const rows = readDisplayRows(reader);
     if (rows.length === 0) {
       throw new Error(`Row ${rowid} not found in cache`);
     }
@@ -1312,7 +1324,7 @@ export class DuckDBService {
 
       const reader = await this.connection.runAndReadAll(sql);
       const columns = reader.columnNames();
-      const rawRows = reader.getRowObjectsJS();
+      const rawRows = readDisplayRows(reader);
       const rows = rawRows.map((row) =>
         serializeRow(row as Record<string, unknown>, columns)
       );
@@ -2587,6 +2599,63 @@ export function splitSqlStatements(
 /**
  * Serialize a row to ensure all values are JSON-safe.
  */
+/**
+ * Dates, times and intervals as DuckDB prints them ("2024-01-15",
+ * "2024-01-15 14:30:05.123456", "infinity"), instead of JS Dates: those
+ * would show as ISO timestamps with a false "Z", lose microseconds and
+ * fail on values outside the JS Date range.
+ */
+const TEXT_TEMPORAL_TYPES = new Set<DuckDBTypeId>([
+  DuckDBTypeId.DATE,
+  DuckDBTypeId.TIME,
+  DuckDBTypeId.TIME_NS,
+  DuckDBTypeId.TIME_TZ,
+  DuckDBTypeId.TIMESTAMP,
+  DuckDBTypeId.TIMESTAMP_S,
+  DuckDBTypeId.TIMESTAMP_MS,
+  DuckDBTypeId.TIMESTAMP_NS,
+  DuckDBTypeId.TIMESTAMP_TZ,
+  DuckDBTypeId.INTERVAL,
+]);
+
+/** node-api prints ±infinity dates as far-off dates; show them like DuckDB. */
+const INFINITY_TEXT = new Map<DuckDBTypeId, Map<string, string>>(
+  (
+    [
+      [DuckDBTypeId.DATE, DuckDBDateValue],
+      [DuckDBTypeId.TIMESTAMP, DuckDBTimestampValue],
+      [DuckDBTypeId.TIMESTAMP_S, DuckDBTimestampSecondsValue],
+      [DuckDBTypeId.TIMESTAMP_MS, DuckDBTimestampMillisecondsValue],
+      [DuckDBTypeId.TIMESTAMP_NS, DuckDBTimestampNanosecondsValue],
+      [DuckDBTypeId.TIMESTAMP_TZ, DuckDBTimestampTZValue],
+    ] as const
+  ).map(([id, cls]) => [
+    id,
+    new Map([
+      [String(cls.PosInf), "infinity"],
+      [String(cls.NegInf), "-infinity"],
+    ]),
+  ])
+);
+
+const displayValueConverter: DuckDBValueConverter<unknown> = (value, type, converter) => {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (TEXT_TEMPORAL_TYPES.has(type.typeId)) {
+    const text = String(value);
+    return INFINITY_TEXT.get(type.typeId)?.get(text) ?? text;
+  }
+  // Nested values (lists, structs…) recurse through `converter`, so dates
+  // inside them are formatted the same way.
+  return (JSDuckDBValueConverter as DuckDBValueConverter<unknown>)(value, type, converter);
+};
+
+/** Rows for display in the grid, with readable dates (see above). */
+function readDisplayRows(reader: DuckDBResultReader): Record<string, unknown>[] {
+  return reader.convertRowObjects(displayValueConverter);
+}
+
 function serializeRow(
   row: Record<string, unknown>,
   columns: string[]

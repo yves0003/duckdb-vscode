@@ -9,11 +9,12 @@ import { FuzzyHighlight, EMPTY_POSITIONS } from './ui/FuzzyHighlight';
 import { CopyButton } from './ui/CopyButton';
 import { formatCount } from './utils/format';
 import { 
-  X, ChevronRight, ChevronDown, Search, BarChart2,
+  X, ChevronRight, ChevronDown, Search, BarChart2, GripVertical,
 } from 'lucide-react';
 import { getTypeIcon } from './utils/typeIcons';
 import './styles.css';
 import { l10n } from './l10n';
+import { COLUMN_DRAG_TYPE, type DropSide } from './utils/columnOrder';
 
 // Sort options for columns
 type SortOption = 'default' | 'name-asc' | 'name-desc' | 'unique-asc' | 'unique-desc' | 'null-asc' | 'null-desc';
@@ -32,7 +33,12 @@ interface ColumnsPanelProps {
   loadingSummaries: boolean;
   summariesLoaded: boolean;
   onGenerateSummaries: () => void;
+  /** In the grid's display order, like `columns`. */
   columnTypes: string[];
+  /** Moves a column of the grid (drag in this list). */
+  onMoveColumn: (column: string, target: string, side: DropSide) => void;
+  isColumnOrderChanged: boolean;
+  onResetColumnOrder: () => void;
 }
 
 export function ColumnsPanel({
@@ -50,13 +56,16 @@ export function ColumnsPanel({
   summariesLoaded,
   onGenerateSummaries,
   columnTypes,
+  onMoveColumn,
+  isColumnOrderChanged,
+  onResetColumnOrder,
 }: ColumnsPanelProps) {
   // Until the user generates stats (or if SUMMARIZE failed), list columns
   // with their declared types only — Unique / Null % stay blank.
   const hasSummaries = summariesLoaded && loadedSummaries.length > 0;
   const columnSummaries = useMemo<ColumnSummary[]>(
     () => hasSummaries
-      ? loadedSummaries
+      ? orderSummaries(loadedSummaries, columns)
       : columns.map((name, i) => ({
           name,
           distinctCount: 0,
@@ -69,6 +78,18 @@ export function ColumnsPanel({
   const [hideNullColumns, setHideNullColumns] = useState(false);
   const [sortOption, setSortOption] = useState<SortOption>('default');
   const [filterText, setFilterText] = useState('');
+
+  // Rows can be dragged to move grid columns only while the list shows the
+  // grid's order (no sort, no search).
+  const canReorder = sortOption === 'default' && !filterText.trim();
+  const draggedRef = useRef<string | null>(null);
+  const [dragged, setDragged] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ column: string; side: DropSide } | null>(null);
+  const endDrag = () => {
+    draggedRef.current = null;
+    setDragged(null);
+    setDropTarget(null);
+  };
   
   const searchInputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -297,6 +318,15 @@ export function ColumnsPanel({
           {hiddenCount > 0 && <span className="columns-hidden-count">{l10n.t("({0} hidden)", hiddenCount)}</span>}
         </span>
         <div className="columns-header-actions">
+          {isColumnOrderChanged && (
+            <button
+              className="columns-reset-order"
+              onClick={onResetColumnOrder}
+              title={l10n.t("Restore the original column order")}
+            >
+              {l10n.t("Reset order")}
+            </button>
+          )}
           {hasEmptyColumns && (
             <Toggle
               checked={!hideNullColumns}
@@ -385,6 +415,28 @@ export function ColumnsPanel({
             error={loadingStats === summary.name ? statsError : null}
             highlightPositions={fuzzyPositions.get(summary.name) ?? EMPTY_POSITIONS}
             hasSummary={hasSummaries}
+            drag={canReorder ? {
+              isDragged: dragged === summary.name,
+              dropSide: dropTarget?.column === summary.name ? dropTarget.side : null,
+              onStart: () => {
+                draggedRef.current = summary.name;
+                setDragged(summary.name);
+              },
+              onOver: (side) => {
+                const from = draggedRef.current;
+                if (!from) return false;
+                if (dropTarget?.column !== summary.name || dropTarget.side !== side) {
+                  setDropTarget(from === summary.name ? null : { column: summary.name, side });
+                }
+                return true;
+              },
+              onDrop: (side) => {
+                const from = draggedRef.current;
+                if (from) onMoveColumn(from, summary.name, side);
+                endDrag();
+              },
+              onEnd: endDrag,
+            } : undefined}
           />
         ))}
       </div>
@@ -401,14 +453,66 @@ interface ColumnRowProps {
   error: string | null;
   highlightPositions: Set<number>;
   hasSummary: boolean;
+  /** Set when the row can be dragged to move the grid column. */
+  drag?: {
+    isDragged: boolean;
+    dropSide: DropSide | null;
+    onStart: () => void;
+    /** Returns false when no column of this list is being dragged. */
+    onOver: (side: DropSide) => boolean;
+    onDrop: (side: DropSide) => void;
+    onEnd: () => void;
+  };
 }
 
-function ColumnRow({ summary, isExpanded, onClick, stats, isLoading, error, highlightPositions, hasSummary }: ColumnRowProps) {
+/** Upper or lower half of the row under the cursor. */
+function sideOf(e: React.DragEvent<HTMLElement>): DropSide {
+  const rect = e.currentTarget.getBoundingClientRect();
+  return e.clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+}
+
+/** Summaries in the grid's column order (SUMMARIZE returns the source order). */
+function orderSummaries(summaries: ColumnSummary[], columns: string[]): ColumnSummary[] {
+  const byName = new Map(summaries.map((s) => [s.name, s]));
+  const ordered = columns.flatMap((c) => byName.get(c) ?? []);
+  const listed = new Set(columns);
+  return [...ordered, ...summaries.filter((s) => !listed.has(s.name))];
+}
+
+function ColumnRow({ summary, isExpanded, onClick, stats, isLoading, error, highlightPositions, hasSummary, drag }: ColumnRowProps) {
   const TypeIcon = getTypeIcon(summary.inferredType);
   
   return (
-    <div className={`column-row ${isExpanded ? 'expanded' : ''}`} data-column-name={summary.name}>
-      <div className="column-row-header" onClick={onClick}>
+    <div
+      className={`column-row ${isExpanded ? 'expanded' : ''} ${drag?.isDragged ? 'dragging' : ''} ${drag?.dropSide ? `drop-${drag.dropSide}` : ''}`}
+      data-column-name={summary.name}
+    >
+      <div
+        className={`column-row-header ${drag ? 'reorderable' : ''}`}
+        onClick={onClick}
+        draggable={!!drag}
+        onDragStart={drag && ((e) => {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData(COLUMN_DRAG_TYPE, summary.name);
+          drag.onStart();
+        })}
+        onDragOver={drag && ((e) => {
+          if (drag.onOver(sideOf(e))) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+          }
+        })}
+        onDrop={drag && ((e) => {
+          e.preventDefault();
+          drag.onDrop(sideOf(e));
+        })}
+        onDragEnd={drag?.onEnd}
+      >
+        {drag && (
+          <span className="column-row-grip" title={l10n.t("Drag to move the column")}>
+            <GripVertical size={12} />
+          </span>
+        )}
         <CopyButton
           text={summary.name}
           title={l10n.t("Copy \"{0}\"", summary.name)}

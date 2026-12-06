@@ -3861,3 +3861,81 @@ button.stat-clickable.active .stat-value {
 .container-sheet-columns .file-overview-schema-row:hover {
   background: transparent;
 }
+
+/* ========================================
+   COLUMN REORDERING (drag a header or a Columns panel row)
+   ======================================== */
+
+/* A header can be dragged; buttons and the resize handle keep their cursor. */
+.results-grid th[draggable="true"] .th-content {
+  cursor: grab;
+}
+
+.results-grid th.col-dragging {
+  opacity: 0.5;
+}
+
+/* Where the dragged column would land: a bar on the left or right edge. */
+.results-grid th.drop-before {
+  box-shadow: inset 2px 0 0 var(--accent-blue);
+}
+
+.results-grid th.drop-after {
+  box-shadow: inset -2px 0 0 var(--accent-blue);
+}
+
+/* "order: modified" in the stats bar resets the column order. */
+button.column-order-stat {
+  align-items: center;
+  color: var(--text-muted);
+}
+
+/* "Reset order" link in the Columns panel header. */
+.columns-reset-order {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--accent-blue);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.columns-reset-order:hover {
+  text-decoration: underline;
+}
+
+/* Draggable rows: a grip on the left, before the copy button. */
+.column-row-header.reorderable {
+  padding-left: 36px;
+}
+
+.column-row-header.reorderable .column-row-copy {
+  left: 12px;
+}
+
+.column-row-grip {
+  position: absolute;
+  left: 1px;
+  display: flex;
+  color: var(--text-muted);
+  opacity: 0;
+  cursor: grab;
+}
+
+.column-row:hover .column-row-grip {
+  opacity: 0.8;
+}
+
+.column-row.dragging {
+  opacity: 0.5;
+}
+
+.column-row.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent-blue);
+}
+
+.column-row.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent-blue);
+}

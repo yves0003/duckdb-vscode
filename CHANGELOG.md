@@ -4,6 +4,14 @@ All notable changes to the "duckdb" extension will be documented in this file.
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [0.0.38] - 2026-12-06
+
+### Added
+- **Move columns by dragging.** Drag a column header to move the column; a blue bar shows where it will land. In the columns panel, drag a row (a grip shows on hover) while the list is not sorted or searched. Only the display changes, so nothing is recomputed. Copying cells or the whole table follows the new order; exporting to a file keeps the file's order. While the order differs, "order: modified" appears in the stats bar and "Reset order" in the columns panel; click either to restore the original order. The order resets when the file is reopened.
+
+### Fixed
+- **Dates are shown as dates.** A `DATE` showed as `2024-01-15T00:00:00.000Z`; it now shows as `2024-01-15`. Timestamps show as `2024-01-15 14:30:05.123456`, keeping microseconds and without the false `Z` (UTC) marker; times and intervals show as text (`14:30:05`, `3 days`) instead of raw numbers or objects. Copying cells gives the same text. Date, time and timestamp columns are shown in green. Columns containing `infinity` dates no longer fail to display.
+
 ## [0.0.37] - 2026-12-05
 
 ### Added

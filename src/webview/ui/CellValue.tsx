@@ -1,10 +1,15 @@
 import React from 'react';
 
+/** DATE, TIME and TIMESTAMP columns, with or without time zone (not lists of them). */
+const TEMPORAL_TYPE = /^(DATE|TIME|TIMESTAMP)(_(S|MS|NS))?\b[^[]*$/i;
+
 /**
  * Renders a cell value with type-appropriate styling
- * Handles: null, boolean, number, date, object/JSON, and strings
+ * Handles: null, boolean, number, date, object/JSON, and strings.
+ * Dates arrive as text formatted by DuckDB; `type` (the column's DuckDB
+ * type) tells them apart from ordinary strings.
  */
-export function CellValue({ value }: { value: unknown }) {
+export function CellValue({ value, type }: { value: unknown; type?: string }) {
   if (value === null || value === undefined) {
     return <span className="null-value">NULL</span>;
   }
@@ -17,8 +22,8 @@ export function CellValue({ value }: { value: unknown }) {
     return <span className="num-value">{formatNumber(value)}</span>;
   }
   
-  if (value instanceof Date) {
-    return <span className="date-value">{value.toISOString()}</span>;
+  if (type && TEMPORAL_TYPE.test(type.trim())) {
+    return <span className="date-value">{String(value)}</span>;
   }
   
   if (typeof value === 'object') {
