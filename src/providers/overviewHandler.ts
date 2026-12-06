@@ -8,7 +8,7 @@
  */
 import * as vscode from "vscode";
 import { trackResultsPanel, webviewBodyAttributes } from "../services/resultsPanels";
-import { handleCrossCountsRequest } from "../services/crossCountsMessage";
+import { handleCrossCountsRequest, handleFileCrossCountsRequest } from "../services/crossCountsMessage";
 import {
   getDuckDBService,
   collectCacheIds,
@@ -58,6 +58,9 @@ export interface OverviewDataSource {
 
   /** Fetch detailed stats for a single column. */
   getColumnStats(column: string): Promise<unknown>;
+
+  /** "Cross with": counts of each value pair of two columns. */
+  getCrossCounts(groupColumn: string, itemColumn: string): Promise<unknown>;
 
   /** Build a SELECT SQL with optional column selection and limit. */
   buildSelectSql(columns?: string[], limit?: number): string;
@@ -432,6 +435,10 @@ export function setupOverviewWebview(
             error: String(error),
           });
         }
+        break;
+
+      case "requestFileCrossCounts":
+        await handleFileCrossCountsRequest(panel.webview, message, source);
         break;
 
       case "requestFileColumnStats":
@@ -871,6 +878,12 @@ export function setupMultiTableOverviewWebview(
             data: [],
             error: String(error),
           });
+        }
+        break;
+
+      case "requestFileCrossCounts":
+        if (activeSource) {
+          await handleFileCrossCountsRequest(panel.webview, message, activeSource);
         }
         break;
 

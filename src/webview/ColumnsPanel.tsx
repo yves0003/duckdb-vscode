@@ -7,7 +7,7 @@ import { Toggle } from './ui/Toggle';
 import { IconButton } from './ui/IconButton';
 import { FuzzyHighlight, EMPTY_POSITIONS } from './ui/FuzzyHighlight';
 import { CopyButton } from './ui/CopyButton';
-import { formatCount } from './utils/format';
+import { formatCount, formatPercent, displayLang } from './utils/format';
 import { 
   X, ChevronRight, ChevronDown, Search, BarChart2, GripVertical, Eye, EyeOff,
 } from 'lucide-react';
@@ -15,12 +15,10 @@ import { getTypeIcon } from './utils/typeIcons';
 import './styles.css';
 import { l10n } from './l10n';
 import { COLUMN_DRAG_TYPE, type DropSide } from './utils/columnOrder';
-import { useGridSettings, type NumberFormat } from './gridSettings';
-import type { CrossCounts } from './types';
-import { crossKey, type CrossProps } from './ui/CrossCounts';
-
-/** Numeric column types, for the "thousands separators" switch. */
-const NUMERIC_TYPE = /^(U?(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT)|INT\d*|FLOAT\d*|DOUBLE|REAL|DECIMAL|NUMERIC|BIGNUM|VARINT)\b/i;
+import type { NumberFormat } from './gridSettings';
+import { useCrossableColumns, crossPropsFor, type CrossCountsState } from './useCrossCounts';
+import type { CrossProps } from './ui/CrossCounts';
+import { isNumericType } from './utils/numberFormat';
 
 // Sort options for columns
 type SortOption = 'default' | 'name-asc' | 'name-desc' | 'unique-asc' | 'unique-desc' | 'null-asc' | 'null-desc';
@@ -55,12 +53,7 @@ interface ColumnsPanelProps {
   rawNumberColumns: ReadonlySet<string>;
   onToggleRawNumbers: (column: string) => void;
   /** "Cross with": crossed column per column, and the counts computed so far. */
-  crossChoices: Record<string, string>;
-  crossData: Record<string, CrossCounts>;
-  crossLoading: ReadonlySet<string>;
-  crossErrors: Record<string, string>;
-  onChooseCross: (column: string, crossColumn: string | null) => void;
-  onRequestCross: (column: string, crossColumn: string) => void;
+  cross: CrossCountsState;
 }
 
 export function ColumnsPanel({
@@ -87,12 +80,7 @@ export function ColumnsPanel({
   numberFormat,
   rawNumberColumns,
   onToggleRawNumbers,
-  crossChoices,
-  crossData,
-  crossLoading,
-  crossErrors,
-  onChooseCross,
-  onRequestCross,
+  cross,
 }: ColumnsPanelProps) {
   // Until the user generates stats (or if SUMMARIZE failed), list columns
   // with their declared types only — Unique / Null % stay blank.
@@ -312,30 +300,11 @@ export function ColumnsPanel({
 
   // "Cross with" of a column: its choice and the matching counts. Numeric
   // columns are left out unless fileViewer.crossNumericColumns is on.
-  const { crossNumericColumns } = useGridSettings();
   const isNumericColumn = useMemo(() => {
-    const numeric = new Set(columns.filter((_, i) => NUMERIC_TYPE.test((columnTypes[i] ?? '').trim())));
+    const numeric = new Set(columns.filter((_, i) => isNumericType(columnTypes[i])));
     return (c: string) => numeric.has(c);
   }, [columns, columnTypes]);
-  const crossableColumns = useMemo(
-    () => (crossNumericColumns ? columns : columns.filter((c) => !isNumericColumn(c))),
-    [columns, crossNumericColumns, isNumericColumn]
-  );
-  const crossProps = (column: string): CrossProps | undefined => {
-    if (!crossNumericColumns && isNumericColumn(column)) return undefined;
-    const chosen = crossChoices[column];
-    const choice = chosen && crossableColumns.includes(chosen) ? chosen : undefined;
-    const key = choice ? crossKey(column, choice) : '';
-    return {
-      columns: crossableColumns,
-      choice,
-      onChoose: (c) => onChooseCross(column, c),
-      data: choice ? crossData[key] : undefined,
-      loading: choice ? crossLoading.has(key) : false,
-      error: choice ? crossErrors[key] ?? null : null,
-      onRequest: onRequestCross,
-    };
-  };
+  const crossableColumns = useCrossableColumns(columns, isNumericColumn);
 
   // Toggle sort when clicking a header: none -> desc -> asc -> none
   const handleHeaderSort = (column: 'name' | 'unique' | 'null') => {
@@ -486,12 +455,12 @@ export function ColumnsPanel({
             error={loadingStats === summary.name ? statsError : null}
             highlightPositions={fuzzyPositions.get(summary.name) ?? EMPTY_POSITIONS}
             hasSummary={hasSummaries}
-            cross={crossProps(summary.name)}
+            cross={crossPropsFor(summary.name, cross, crossableColumns)}
             isHidden={hiddenColumns.has(summary.name)}
             canHide={hiddenColumns.size < columnSummaries.length - 1}
             onToggleVisibility={() => onToggleColumnVisibility(summary.name)}
             rawNumbers={
-              numberFormat === 'grouped' && NUMERIC_TYPE.test(summary.inferredType.trim())
+              numberFormat === 'grouped' && isNumericType(summary.inferredType)
                 ? { isRaw: rawNumberColumns.has(summary.name), onToggle: () => onToggleRawNumbers(summary.name) }
                 : undefined
             }
@@ -617,10 +586,10 @@ function ColumnRow({ summary, isExpanded, onClick, stats, isLoading, error, high
           <FuzzyHighlight text={summary.name} indices={highlightPositions} />
         </span>
         <span className="column-distinct" title={l10n.t("Distinct values (estimate)")}>
-          {hasSummary ? `~${summary.distinctCount.toLocaleString()}` : '—'}
+          {hasSummary ? `~${summary.distinctCount.toLocaleString(displayLang())}` : '—'}
         </span>
         <span className="column-null-pct" title={l10n.t("% null")}>
-          {hasSummary && summary.nullPercent > 0 ? `${summary.nullPercent.toFixed(1)}%` : '—'}
+          {hasSummary && summary.nullPercent > 0 ? formatPercent(summary.nullPercent / 100, 1) : '—'}
         </span>
         <button
           className={`column-visibility-btn ${isHidden ? 'off' : ''}`}

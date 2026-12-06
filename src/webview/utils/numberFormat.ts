@@ -5,6 +5,14 @@
  */
 import type { NumberFormat } from '../gridSettings';
 
+/** Numeric column types (DECIMAL(10,2), DOUBLE, BIGINT…). */
+const NUMERIC_TYPE = /^(U?(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT)|INT\d*|FLOAT\d*|DOUBLE|REAL|DECIMAL|NUMERIC|BIGNUM|VARINT)\b/i;
+
+/** True for a numeric column type, such as `DECIMAL(10,2)` or `BIGINT`. */
+export function isNumericType(type: string | undefined): boolean {
+  return NUMERIC_TYPE.test((type ?? '').trim());
+}
+
 /** Integer columns, whose values beyond ±2^53 arrive as digit strings. */
 const INTEGER_TYPE = /^(U?(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT)|INT\d*|BIGNUM|VARINT)$/i;
 

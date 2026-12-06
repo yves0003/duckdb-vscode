@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
-import type { ColumnStats, StatementCacheMeta, PageData, CrossCounts } from './types';
-import { crossKey } from './ui/CrossCounts';
+import type { ColumnStats, StatementCacheMeta, PageData } from './types';
+import { useCrossCounts } from './useCrossCounts';
 import { ColumnsPanel } from './ColumnsPanel';
 import { Modal } from './ui/Modal';
 import { SqlModal } from './ui/SqlModal';
@@ -308,12 +308,19 @@ export function ResultsTable({
   const [columnStatsMap, setColumnStatsMap] = useState<Record<string, ColumnStats | null>>({});
 
   // ---- "Cross with" (Columns panel) ----
-  // Chosen per column; counts keyed by crossKey(group, item) and dropped
-  // when filters change, like the column stats.
-  const [crossChoices, setCrossChoices] = useState<Record<string, string>>({});
-  const [crossData, setCrossData] = useState<Record<string, CrossCounts>>({});
-  const [crossLoading, setCrossLoading] = useState<ReadonlySet<string>>(() => new Set());
-  const [crossErrors, setCrossErrors] = useState<Record<string, string>>({});
+  // Chosen per column; counts dropped when filters change, like the stats.
+  const cross = useCrossCounts((groupColumn, itemColumn) => {
+    if (!cacheId) return false;
+    getVscodeApi()?.postMessage({
+      type: 'requestCrossCounts',
+      cacheId,
+      groupColumn,
+      itemColumn,
+      whereClause: activeWhereClause,
+    });
+    return true;
+  }, l10n.t("Failed to count combinations"));
+  const { receive: crossReceive, clearCounts: crossClearCounts } = cross;
   const [loadingStatsColumn, setLoadingStatsColumn] = useState<string | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
   const [columnSummaries, setColumnSummaries] = useState<Array<{ name: string; distinctCount: number; nullPercent: number; inferredType: string }>>([]);
@@ -571,17 +578,7 @@ export function ResultsTable({
         setStatsError(message.error || null);
         setLoadingStatsColumn(null);
       } else if (message.type === 'crossCounts' && message.cacheId === cacheId) {
-        const key = crossKey(message.groupColumn, message.itemColumn);
-        setCrossLoading((prev) => {
-          const next = new Set(prev);
-          next.delete(key);
-          return next;
-        });
-        if (message.data) {
-          setCrossData((prev) => ({ ...prev, [key]: message.data }));
-        } else {
-          setCrossErrors((prev) => ({ ...prev, [key]: message.error || l10n.t("Failed to count combinations") }));
-        }
+        crossReceive(message.groupColumn, message.itemColumn, message.data, message.error);
       } else if (message.type === 'columnSummaries' && message.cacheId === cacheId) {
         if (message.data) setColumnSummaries(message.data);
         setLoadingSummaries(false);
@@ -741,37 +738,8 @@ export function ResultsTable({
   // Clear column stats when filters change (stats need re-computation).
   useEffect(() => {
     setColumnStatsMap({});
-    setCrossData({});
-    setCrossErrors({});
-  }, [activeWhereClause]);
-
-  const requestCrossCounts = useCallback((groupColumn: string, itemColumn: string) => {
-    if (!cacheId) return;
-    const key = crossKey(groupColumn, itemColumn);
-    setCrossLoading((prev) => new Set(prev).add(key));
-    setCrossErrors((prev) => {
-      if (!(key in prev)) return prev;
-      const next = { ...prev };
-      delete next[key];
-      return next;
-    });
-    getVscodeApi()?.postMessage({
-      type: 'requestCrossCounts',
-      cacheId,
-      groupColumn,
-      itemColumn,
-      whereClause: activeWhereClause,
-    });
-  }, [cacheId, activeWhereClause]);
-
-  const chooseCross = useCallback((column: string, crossColumn: string | null) => {
-    setCrossChoices((prev) => {
-      const next = { ...prev };
-      if (crossColumn) next[column] = crossColumn;
-      else delete next[column];
-      return next;
-    });
-  }, []);
+    crossClearCounts();
+  }, [activeWhereClause, crossClearCounts]);
 
   const requestColumnStats = useCallback((columnName: string) => {
     if (!cacheId) return;
@@ -1214,12 +1182,7 @@ export function ResultsTable({
           numberFormat={numberFormat}
           rawNumberColumns={rawNumberColumns}
           onToggleRawNumbers={toggleRawNumbers}
-          crossChoices={crossChoices}
-          crossData={crossData}
-          crossLoading={crossLoading}
-          crossErrors={crossErrors}
-          onChooseCross={chooseCross}
-          onRequestCross={requestCrossCounts}
+          cross={cross}
           isColumnOrderChanged={isColumnOrderChanged}
           onResetColumnOrder={resetColumnOrder}
         />

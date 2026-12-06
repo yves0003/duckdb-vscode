@@ -9,8 +9,9 @@ export function crossKey(column: string, crossColumn: string): string {
 }
 
 /**
- * "Cross with" of a column's top values (Columns panel): the column chosen
- * and the counts computed for it, held by the results grid.
+ * "Cross with" of a column's top values (Columns panel and schema
+ * overview): the column chosen and the counts computed for it, held by
+ * useCrossCounts.
  */
 export interface CrossProps {
   /** Every column of the result, in display order. */

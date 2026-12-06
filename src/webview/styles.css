@@ -2853,16 +2853,6 @@ button.btn.btn-generate-stats:hover:not(:disabled) {
   opacity: 1;
 }
 
-.tooltip-top {
-  transform: translateX(-50%);
-  left: 50% !important;
-}
-
-.tooltip-bottom {
-  transform: translateX(-50%);
-  left: 50% !important;
-}
-
 .tooltip-left {
   transform: translateY(-50%);
   top: 50% !important;
@@ -3758,7 +3748,28 @@ button.btn.btn-generate-stats:hover:not(:disabled) {
 }
 
 /* Back to overview button */
+/* Single result under the "Back to Overview" bar: the results take the
+   height left by the bar instead of a full window, so the footer stays
+   visible. */
+.single-result-layout {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.single-result-layout > .results-container {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.single-result-plain {
+  display: contents;
+}
+
 .back-to-overview {
+  flex-shrink: 0;
   padding: var(--space-xs) var(--space-sm);
   border-bottom: 1px solid var(--border);
   background: var(--bg-secondary);

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import type { ColumnStats } from '../types';
 import { Histogram } from './Histogram';
 import { TimeSeriesChart } from './TimeSeriesChart';
-import { formatCount } from '../utils/format';
+import { formatCount, formatDecimal, formatPercent, displayLang } from '../utils/format';
 import { ChevronDown, ChevronRight, X } from 'lucide-react';
 import { l10n } from '../l10n';
 import { useGridSettings } from '../gridSettings';
@@ -13,7 +13,7 @@ import { CrossSelect, type CrossProps } from './CrossCounts';
  * point (fileViewer.statsDecimals), using VS Code's display language.
  */
 function formatStat(value: number, decimals: number): string {
-  return value.toLocaleString(document.documentElement.lang || undefined, { maximumFractionDigits: decimals });
+  return formatDecimal(value, decimals);
 }
 
 /**
@@ -23,7 +23,7 @@ function formatStat(value: number, decimals: number): string {
 export function ColumnDetails({ stats, inferredType, cross }: {
   stats: ColumnStats;
   inferredType: string;
-  /** "Cross with" (Columns panel only). */
+  /** "Cross with" (Columns panel and schema overview). */
   cross?: CrossProps;
 }) {
   const { statsDecimals } = useGridSettings();
@@ -38,19 +38,19 @@ export function ColumnDetails({ stats, inferredType, cross }: {
       <div className="column-stats-grid">
         <div className="column-stat">
           <span className="column-stat-label">{l10n.t("Total")}</span>
-          <span className="column-stat-value">{stats.total.toLocaleString()}</span>
+          <span className="column-stat-value">{stats.total.toLocaleString(displayLang())}</span>
         </div>
         <div className="column-stat">
           <span className="column-stat-label">{l10n.t("Non-null")}</span>
-          <span className="column-stat-value">{stats.nonNull.toLocaleString()}</span>
+          <span className="column-stat-value">{stats.nonNull.toLocaleString(displayLang())}</span>
         </div>
         <div className="column-stat">
           <span className="column-stat-label">{l10n.t("Null")}</span>
-          <span className="column-stat-value">{stats.nullCount.toLocaleString()}</span>
+          <span className="column-stat-value">{stats.nullCount.toLocaleString(displayLang())}</span>
         </div>
         <div className="column-stat">
           <span className="column-stat-label">{l10n.t("Unique")}</span>
-          <span className="column-stat-value">{stats.unique.toLocaleString()}</span>
+          <span className="column-stat-value">{stats.unique.toLocaleString(displayLang())}</span>
         </div>
       </div>
       
@@ -116,7 +116,7 @@ export function ColumnDetails({ stats, inferredType, cross }: {
 
 interface NumericDistributionProps {
   stats: ColumnStats;
-  histogram: { bucket: string; count: number }[];
+  histogram: { bucket: string; count: number; start?: number; end?: number }[];
   statsDecimals: number;
 }
 
@@ -159,6 +159,7 @@ function NumericDistribution({ stats, histogram, statsDecimals }: NumericDistrib
         highlightRange={highlightRange}
         dataMin={min ?? undefined}
         dataMax={max ?? undefined}
+        decimals={statsDecimals}
       />
       
       <div className="stats-table">
@@ -302,8 +303,7 @@ function TopValuesSection({ stats, cross }: { stats: ColumnStats; cross?: CrossP
   );
 }
 
-const pctOf = (count: number, total: number) =>
-  total > 0 ? `${((count / total) * 100).toFixed(0)}%` : '0%';
+const pctOf = (count: number, total: number) => formatPercent(total > 0 ? count / total : 0);
 
 const keyOf = (value: string | null) => (value === null ? '\u0000null' : value);
 
@@ -355,7 +355,7 @@ export function TopValuesBox({ rows, total, remainder }: {
                 <span className="mini-top-value-label" title={row.value ?? 'NULL'}>
                   {several && (isOpen ? <ChevronDown size={10} /> : <ChevronRight size={10} />)}
                   {valueText(row.value)}
-                  {several && <span className="top-value-modalities"> ({row.distinctItems!.toLocaleString()})</span>}
+                  {several && <span className="top-value-modalities"> ({row.distinctItems!.toLocaleString(displayLang())})</span>}
                   {single && <span className="top-value-partner"> — {valueText(single.value)}</span>}
                 </span>
                 <span className="mini-top-value-stats">
@@ -377,7 +377,7 @@ export function TopValuesBox({ rows, total, remainder }: {
               ))}
               {isOpen && unlisted && unlisted.values > 0 && (
                 <div className="mini-top-values-remainder sub">
-                  {l10n.t("+ {0} more values ({1} rows) not listed", unlisted.values.toLocaleString(), formatCount(unlisted.rows))}
+                  {l10n.t("+ {0} more values ({1} rows) not listed", unlisted.values.toLocaleString(displayLang()), formatCount(unlisted.rows))}
                 </div>
               )}
             </div>
@@ -386,7 +386,7 @@ export function TopValuesBox({ rows, total, remainder }: {
       </div>
       {remainder && remainder.count > 0 && (
         <div className="mini-top-values-remainder">
-          {l10n.t("+ {0} more values ({1} rows) not listed", (remainder.distinct ?? 0).toLocaleString(), formatCount(remainder.count))}
+          {l10n.t("+ {0} more values ({1} rows) not listed", (remainder.distinct ?? 0).toLocaleString(displayLang()), formatCount(remainder.count))}
         </div>
       )}
     </>

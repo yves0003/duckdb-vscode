@@ -1,9 +1,13 @@
 import React, { useState } from 'react';
-import { formatCount, formatAxisNumber } from '../utils/format';
+import { formatCount, formatAxisNumber, formatDecimal, displayLang } from '../utils/format';
 
 export interface HistogramBin {
+  /** "start-end" as text (older stats). */
   bucket: string;
   count: number;
+  /** Bounds of the bin, when the stats send them as numbers. */
+  start?: number;
+  end?: number;
 }
 
 interface HistogramProps {
@@ -12,9 +16,29 @@ interface HistogramProps {
   highlightRange?: [number, number] | null;
   dataMin?: number;
   dataMax?: number;
+  /** Decimals of the bounds in the tooltip (fileViewer.statsDecimals). */
+  decimals?: number;
 }
 
-export function Histogram({ data, highlightValue, highlightRange, dataMin, dataMax }: HistogramProps) {
+/** Bounds of a bin: the numbers sent with it, or parsed from "start-end". */
+function binBounds(bin: HistogramBin): [number, number] | null {
+  if (typeof bin.start === 'number' && typeof bin.end === 'number') {
+    return [bin.start, bin.end];
+  }
+  // "a-b", where a and b may be negative ("-5--2").
+  const match = /^(-?[\d.]+)-(-?[\d.]+)$/.exec(bin.bucket);
+  return match ? [parseFloat(match[1]), parseFloat(match[2])] : null;
+}
+
+/** Label of a bin: "1 234,5 – 2 000" in the display language. */
+export function histogramBinLabel(bin: HistogramBin, decimals = 2): string {
+  const bounds = binBounds(bin);
+  return bounds
+    ? `${formatDecimal(bounds[0], decimals)} – ${formatDecimal(bounds[1], decimals)}`
+    : bin.bucket;
+}
+
+export function Histogram({ data, highlightValue, highlightRange, dataMin, dataMax, decimals = 2 }: HistogramProps) {
   const [tooltip, setTooltip] = useState<{ bucket: string; count: number; x: number; y: number } | null>(null);
   // Filter and validate data
   const validData = data.filter(d => d.count != null && !isNaN(d.count));
@@ -25,84 +49,11 @@ export function Histogram({ data, highlightValue, highlightRange, dataMin, dataM
   
   // Limit to reasonable number of bars
   const displayData = validData.slice(0, 20);
-  
-  // Format bucket label for display
-  const formatBucket = (bucket: string): string => {
-    // Handle range format "min-max"
-    if (bucket.includes('-')) {
-      const parts = bucket.split('-');
-      if (parts.length >= 2) {
-        // Handle negative numbers: could be "start-end" or "-5-10" or "-5--2"
-        let start: string;
-        if (bucket.startsWith('-')) {
-          // Starts with negative
-          if (parts.length === 3) {
-            start = '-' + parts[1];
-          } else if (parts.length === 4) {
-            start = '-' + parts[1];
-          } else {
-            start = parts[0];
-          }
-        } else {
-          start = parts[0];
-        }
-        
-        const startNum = parseFloat(start);
-        
-        if (!isNaN(startNum)) {
-          return formatAxisNumber(startNum);
-        }
-      }
-    }
-    
-    const num = parseFloat(bucket);
-    if (!isNaN(num)) {
-      return formatAxisNumber(num);
-    }
-    // Truncate long strings
-    return bucket.length > 8 ? bucket.slice(0, 6) + '…' : bucket;
-  };
-  
-  // Get start value from bucket range "start-end"
-  const formatBucketStart = (bucket: string): string => {
-    const parts = bucket.split('-');
-    if (parts.length >= 2) {
-      // Handle negative numbers
-      let start = bucket.startsWith('-') ? '-' + parts[1] : parts[0];
-      const num = parseFloat(start);
-      if (!isNaN(num)) return formatAxisNumber(num);
-    }
-    return bucket;
-  };
-  
-  // Get end value from bucket range "start-end"  
-  const formatBucketEnd = (bucket: string): string => {
-    const num = parseBucketEnd(bucket);
-    if (num !== null) return formatAxisNumber(num);
-    return bucket;
-  };
-  
-  // Parse start value from bucket as number
-  const parseBucketStart = (bucket: string): number | null => {
-    const parts = bucket.split('-');
-    if (parts.length >= 2) {
-      let start = bucket.startsWith('-') ? '-' + parts[1] : parts[0];
-      const num = parseFloat(start);
-      if (!isNaN(num)) return num;
-    }
-    return null;
-  };
-  
-  // Parse end value from bucket as number
-  const parseBucketEnd = (bucket: string): number | null => {
-    const parts = bucket.split('-');
-    if (parts.length >= 2) {
-      const end = parts[parts.length - 1];
-      const num = parseFloat(end);
-      if (!isNaN(num)) return num;
-    }
-    return null;
-  };
+
+  const binLabel = (bin: HistogramBin): string => histogramBinLabel(bin, decimals);
+
+  const firstBounds = displayData.length > 0 ? binBounds(displayData[0]) : null;
+  const lastBounds = displayData.length > 0 ? binBounds(displayData[displayData.length - 1]) : null;
   
   return (
     <div className="histogram-chart">
@@ -131,8 +82,8 @@ export function Histogram({ data, highlightValue, highlightRange, dataMin, dataM
               {/* Tooltip positioned relative to bar */}
               {tooltip?.bucket === item.bucket && (
                 <div className="histogram-tooltip">
-                  <div className="histogram-tooltip-value">{tooltip.count.toLocaleString()}</div>
-                  <div className="histogram-tooltip-label">{tooltip.bucket}</div>
+                  <div className="histogram-tooltip-value">{tooltip.count.toLocaleString(displayLang())}</div>
+                  <div className="histogram-tooltip-label">{binLabel(item)}</div>
                 </div>
               )}
             </div>
@@ -161,20 +112,13 @@ export function Histogram({ data, highlightValue, highlightRange, dataMin, dataM
         {/* X-axis - show min, mid, max */}
         <div className="histogram-x-axis">
           <span className="histogram-x-label">
-            {displayData.length > 0 ? formatBucketStart(displayData[0].bucket) : ''}
+            {firstBounds ? formatAxisNumber(firstBounds[0]) : ''}
           </span>
           <span className="histogram-x-label">
-            {displayData.length > 0 ? (() => {
-              const start = parseBucketStart(displayData[0].bucket);
-              const end = parseBucketEnd(displayData[displayData.length - 1].bucket);
-              if (start !== null && end !== null) {
-                return formatAxisNumber((start + end) / 2);
-              }
-              return '';
-            })() : ''}
+            {firstBounds && lastBounds ? formatAxisNumber((firstBounds[0] + lastBounds[1]) / 2) : ''}
           </span>
           <span className="histogram-x-label">
-            {displayData.length > 0 ? formatBucketEnd(displayData[displayData.length - 1].bucket) : ''}
+            {lastBounds ? formatAxisNumber(lastBounds[1]) : ''}
           </span>
         </div>
       </div>
@@ -199,7 +143,7 @@ export function MiniHistogram({ data }: { data: HistogramBin[] }) {
           key={idx} 
           className="mini-histogram-bar" 
           style={{ height: `${(item.count / maxCount) * 100}%` }}
-          title={`${item.bucket}: ${item.count.toLocaleString()}`}
+          title={`${histogramBinLabel(item)}: ${item.count.toLocaleString(displayLang())}`}
         />
       ))}
     </div>

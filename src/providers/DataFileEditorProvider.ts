@@ -100,6 +100,10 @@ export class DataFileEditorProvider
         return db.getFileColumnStats(filePath, column);
       },
 
+      async getCrossCounts(groupColumn: string, itemColumn: string) {
+        return db.getFileCrossCounts(filePath, groupColumn, itemColumn);
+      },
+
       buildSelectSql(columns?: string[], limit?: number): string {
         const escaped = filePath.replace(/'/g, "''");
         const colList =
@@ -262,6 +266,10 @@ export class DataFileEditorProvider
 
       async getColumnStats(column: string) {
         return db.getExcelSheetColumnStats(filePath, sheetName, column);
+      },
+
+      async getCrossCounts(groupColumn: string, itemColumn: string) {
+        return db.getExcelSheetCrossCounts(filePath, sheetName, groupColumn, itemColumn);
       },
 
       buildSelectSql(columns?: string[], limit?: number): string {

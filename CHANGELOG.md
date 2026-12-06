@@ -1,8 +1,22 @@
 # Change Log
 
-All notable changes to the "duckdb" extension will be documented in this file.
+All notable changes to the **f4data parquet** extension (`yves0003.f4dataparq`) are documented in this file.
+
+This extension is a fork of [ChuckJonas/duckdb-vscode](https://github.com/ChuckJonas/duckdb-vscode). Versions up to 0.0.34 come from that project: their settings and commands use the `duckdb.` prefix, which is `f4dataprqt.` in this extension (for example `duckdb.pageSize` is now `f4dataprqt.pageSize`). Their issue links point to the original repository.
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
+
+## [0.1.1] - 2026-12-06
+
+### Added
+- **Cross with in the schema overview.** A column's details in the schema overview (Parquet, CSV and Excel files, and database tables) now have the same **Cross with** list as the columns panel, above the distinct values. It counts on the whole file or table, without loading it, and follows the `f4dataprqt.fileViewer.crossNumericColumns` setting. A code × label cross on 5 million rows takes about 20 ms on Parquet and 150 ms on CSV. The choice is kept while you fold and unfold columns, and resets when you leave the overview.
+
+### Changed
+- **Stats in the display language.** Column stats now follow VS Code's display language and the `f4dataprqt.fileViewer.statsDecimals` setting throughout. Histogram bins read `1 234,5 – 2 000` in French, with the same decimals as the other stats, instead of the raw bounds sent by DuckDB. The axis reads `1,2 k`. Percentages share one format: `57 %` in the distinct values and `1,5 %` for nulls in French, `57%` and `1.5%` in English. A share that would round to zero shows as `<1 %`. Counts use the language's thousands separators. Opening a file is unaffected, because stats are computed only when asked.
+
+### Fixed
+- **Footer cut off in the data viewer.** When a data file showed its rows under the **Back to Overview** bar, the results still took the full window height, so the bar pushed the footer (Copy table, Export, Open in new tab) half out of view. The results now fit below the bar.
+- **Tooltips cut at the edge of the panel.** A tooltip near the edge of the panel, such as "Export to file" at the bottom left, was cut off by the window. Tooltips now move to stay fully visible.
 
 ## [0.1.0] - 2026-12-06
 

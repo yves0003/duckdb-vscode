@@ -137,6 +137,10 @@ export class TableEditorProvider
         return db.getTableColumnStats(database, schema, tableName, column);
       },
 
+      async getCrossCounts(groupColumn: string, itemColumn: string) {
+        return db.getTableCrossCounts(database, schema, tableName, groupColumn, itemColumn);
+      },
+
       buildSelectSql(columns?: string[], limit?: number): string {
         const colList =
           columns && columns.length > 0

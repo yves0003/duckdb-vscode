@@ -33,3 +33,22 @@ export async function handleCrossCountsRequest(
     });
   }
 }
+
+/**
+ * 'requestFileCrossCounts' message of the schema overview: "Cross with"
+ * on the source itself (file, Excel sheet or table), without filters.
+ */
+export async function handleFileCrossCountsRequest(
+  webview: vscode.Webview,
+  message: { groupColumn: string; itemColumn: string },
+  source: { getCrossCounts(groupColumn: string, itemColumn: string): Promise<unknown> }
+): Promise<void> {
+  const { groupColumn, itemColumn } = message;
+  try {
+    const data = await source.getCrossCounts(groupColumn, itemColumn);
+    webview.postMessage({ type: "fileCrossCounts", groupColumn, itemColumn, data });
+  } catch (error) {
+    console.error("🦆 Failed to compute cross counts:", error);
+    webview.postMessage({ type: "fileCrossCounts", groupColumn, itemColumn, data: null, error: String(error) });
+  }
+}

@@ -48,8 +48,10 @@ export function QueryPanel({ result, pageSize, maxCopyRows, editable = false, on
     return <div className="empty-state">{l10n.t("No results")}</div>;
   }
 
+  // With the "Back to Overview" bar, the page is a column of the bar and the
+  // results, so the results (and their footer) fit below the bar.
   return (
-    <>
+    <div className={onBackToOverview ? 'single-result-layout' : 'single-result-plain'}>
       {onBackToOverview && (
         <div className="back-to-overview">
           <button className="btn btn-surface" onClick={onBackToOverview}>
@@ -68,7 +70,7 @@ export function QueryPanel({ result, pageSize, maxCopyRows, editable = false, on
         isCollapsible={false}
         isExpanded={true}
       />
-    </>
+    </div>
   );
 }
 

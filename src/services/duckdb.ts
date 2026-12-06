@@ -103,7 +103,12 @@ export interface MultiQueryResultWithPages {
   totalExecutionTime: number;
 }
 
-/** Groups listed by getCacheCrossCounts; the rest is summed up. */
+/** A name as a quoted SQL identifier: my "col" → "my ""col""". */
+function quoteIdent(name: string): string {
+  return `"${name.replace(/"/g, '""')}"`;
+}
+
+/** Groups listed by the cross counts; the rest is summed up. */
 export const CROSS_GROUP_LIMIT = 500;
 /** Combinations listed per group; the rest is summed up. */
 export const CROSS_ITEM_LIMIT = 100;
@@ -154,7 +159,8 @@ export interface ColumnStats {
     q75?: number;
     q95?: number;
   };
-  histogram?: Array<{ bucket: string; count: number }>;
+  /** Bins of the distribution: bounds as numbers, `bucket` as text. */
+  histogram?: Array<{ bucket: string; count: number; start: number; end: number }>;
   // String-specific
   /**
    * Most frequent values (up to TOP_VALUES_LIMIT, most frequent first), then
@@ -1252,17 +1258,51 @@ export class DuckDBService {
     }
   }
 
-  /**
-   * Get column cardinality (approximate distinct count).
-   * Used to determine which filter UI to show.
-   */
-  /**
-   * Counts of each combination of two columns, grouped by the first one:
-   * the CROSS_GROUP_LIMIT largest groups, each with its CROSS_ITEM_LIMIT
-   * most frequent values of the second column. One pass over the rows.
-   */
+  /** Cross counts of two columns of a cached result (results grid). */
   async getCacheCrossCounts(
     cacheId: string,
+    groupColumn: string,
+    itemColumn: string,
+    whereClause?: string
+  ): Promise<CrossCounts> {
+    return this.crossCountsFrom(quoteIdent(cacheId), groupColumn, itemColumn, whereClause);
+  }
+
+  /** Cross counts of two columns of a data file (schema overview). */
+  async getFileCrossCounts(filePath: string, groupColumn: string, itemColumn: string): Promise<CrossCounts> {
+    return this.crossCountsFrom(`'${filePath.replace(/'/g, "''")}'`, groupColumn, itemColumn);
+  }
+
+  /** Cross counts of two columns of an Excel sheet (schema overview). */
+  async getExcelSheetCrossCounts(
+    filePath: string,
+    sheet: string,
+    groupColumn: string,
+    itemColumn: string
+  ): Promise<CrossCounts> {
+    return this.crossCountsFrom(this.buildReadXlsx(filePath, sheet), groupColumn, itemColumn);
+  }
+
+  /** Cross counts of two columns of a database table (schema overview). */
+  async getTableCrossCounts(
+    database: string,
+    schema: string,
+    tableName: string,
+    groupColumn: string,
+    itemColumn: string
+  ): Promise<CrossCounts> {
+    const source = [database, schema, tableName].map(quoteIdent).join(".");
+    return this.crossCountsFrom(source, groupColumn, itemColumn);
+  }
+
+  /**
+   * Counts of each combination of two columns of `source` (a FROM clause),
+   * grouped by the first one: the CROSS_GROUP_LIMIT largest groups, each
+   * with its CROSS_ITEM_LIMIT most frequent values of the second column.
+   * One pass over the rows.
+   */
+  private async crossCountsFrom(
+    source: string,
     groupColumn: string,
     itemColumn: string,
     whereClause?: string
@@ -1271,13 +1311,13 @@ export class DuckDBService {
     if (!this.connection) {
       throw new Error("DuckDB connection not available");
     }
-    const g = `"${groupColumn.replace(/"/g, '""')}"`;
-    const i = `"${itemColumn.replace(/"/g, '""')}"`;
+    const g = quoteIdent(groupColumn);
+    const i = quoteIdent(itemColumn);
     const whereFilter = whereClause ? `WHERE ${whereClause}` : "";
     const sql = `
       WITH combos AS (
         SELECT ${g}::VARCHAR AS g, ${i}::VARCHAR AS i, COUNT(*) AS n
-        FROM "${cacheId}"
+        FROM ${source}
         ${whereFilter}
         GROUP BY ALL
       ),
@@ -1331,6 +1371,10 @@ export class DuckDBService {
     };
   }
 
+  /**
+   * Get column cardinality (approximate distinct count).
+   * Used to determine which filter UI to show.
+   */
   async getColumnCardinality(cacheId: string, column: string): Promise<number> {
     await this.initialize();
 
@@ -1675,6 +1719,8 @@ export class DuckDBService {
           Number(row.bin_end)
         ),
         count: Number(row.count),
+        start: Number(row.bin_start),
+        end: Number(row.bin_end),
       }));
     } catch (e) {
       console.log("Histogram query failed:", e);

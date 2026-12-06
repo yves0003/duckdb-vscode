@@ -184,7 +184,8 @@ export interface ColumnStats {
     q75?: number;
     q95?: number;
   };
-  histogram?: { bucket: string; count: number }[];
+  /** Bins of the distribution; the webview formats `start` / `end`. */
+  histogram?: { bucket: string; count: number; start?: number; end?: number }[];
   // String-specific
   topValues?: { value: string; count: number; type: "top_n" | "other"; distinct?: number }[];
   // Date/Timestamp-specific

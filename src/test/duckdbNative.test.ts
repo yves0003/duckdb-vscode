@@ -339,6 +339,35 @@ describe("Direct Parquet reads", () => {
     await service.dropCache(meta.cacheId);
   });
 
+  it("counts combinations straight from a file or a table (schema overview)", async () => {
+    const values = `SELECT * FROM (VALUES
+        ('LTV', 'Loan To Value'), ('LTV', 'Loan To Value'),
+        ('DTI', 'Debt To Income'), ('DTI', 'Dette / revenu'), ('DTI', 'Debt To Income')
+      ) v("my code", label)`;
+    const expected = [
+      ["DTI", 3, 2, [{ value: "Debt To Income", count: 2 }, { value: "Dette / revenu", count: 1 }]],
+      ["LTV", 2, 1, [{ value: "Loan To Value", count: 2 }]],
+    ];
+    const summary = (c: Awaited<ReturnType<DuckDBService["getFileCrossCounts"]>>) =>
+      c.groups.map((g) => [g.value, g.count, g.distinctItems, g.items]);
+
+    // Parquet and CSV files, in a folder whose name has a quote.
+    for (const name of ["overview pairs.parquet", "overview pairs.csv"]) {
+      const target = path.join(dir, name);
+      const format = name.endsWith(".csv") ? "CSV, HEADER" : "PARQUET";
+      await service.run(`COPY (${values}) TO '${target.replace(/'/g, "''")}' (FORMAT ${format})`);
+      const counts = await service.getFileCrossCounts(target, "my code", "label");
+      assert.strictEqual(counts.rows, 5, name);
+      assert.deepStrictEqual(summary(counts), expected, name);
+    }
+
+    // A table whose name needs quoting.
+    await service.run(`CREATE TABLE "pairs ""x""" AS ${values}`);
+    const fromTable = await service.getTableCrossCounts("memory", "main", 'pairs "x"', "my code", "label");
+    assert.deepStrictEqual(summary(fromTable), expected);
+    await service.run(`DROP TABLE "pairs ""x"""`);
+  });
+
   it("recovers from a bad filter and drops the view and index", async () => {
     const { meta } = (await service.openParquetDirect(file, "q", 100)).statements[0];
     await assert.rejects(

@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import type { DataOverviewMetadata, ColumnStats, ColumnSummary } from './types';
 import { Fzf } from 'fzf';
-import { formatCount } from './utils/format';
+import { formatCount, formatPercent } from './utils/format';
 import {
   ChevronDown, ChevronRight, Play, FileText,
   CheckSquare, Square, Minus,
@@ -15,6 +15,8 @@ import { CopyButton } from './ui/CopyButton';
 import { ColumnDetails } from './ui/ColumnDetails';
 import { Toggle } from './ui/Toggle';
 import { getTypeIcon } from './utils/typeIcons';
+import { isNumericType } from './utils/numberFormat';
+import { useCrossCounts, useCrossableColumns, crossPropsFor } from './useCrossCounts';
 import './styles.css';
 import { l10n } from './l10n';
 
@@ -84,6 +86,20 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
   const [loadingStatsColumn, setLoadingStatsColumn] = useState<string | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
 
+  // "Cross with" in a column's details, computed on the whole source.
+  // Numeric columns are left out unless fileViewer.crossNumericColumns is on.
+  const columnNames = useMemo(() => columns.map((c) => c.name), [columns]);
+  const isNumericColumn = useMemo(() => {
+    const numeric = new Set(columns.filter((c) => isNumericType(c.type)).map((c) => c.name));
+    return (name: string) => numeric.has(name);
+  }, [columns]);
+  const crossableColumns = useCrossableColumns(columnNames, isNumericColumn);
+  const cross = useCrossCounts((groupColumn, itemColumn) => {
+    getVscodeApi().postMessage({ type: 'requestFileCrossCounts', groupColumn, itemColumn });
+    return true;
+  }, l10n.t("Failed to count combinations"));
+  const crossReceive = cross.receive;
+
   const generateSummaries = useCallback(() => {
     setSummariesLoading(true);
     getVscodeApi().postMessage({ type: 'requestFileSummaries' });
@@ -106,11 +122,13 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
         }
         setStatsError(message.error || null);
         setLoadingStatsColumn(null);
+      } else if (message.type === 'fileCrossCounts') {
+        crossReceive(message.groupColumn, message.itemColumn, message.data, message.error);
       }
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, []);
+  }, [crossReceive]);
 
   // Build a lookup for summaries by column name
   const summaryMap = useMemo(() => {
@@ -580,7 +598,7 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
                       {summariesLoading ? (
                         <span className="file-overview-skeleton" />
                       ) : summary ? (
-                        summary.nullPercent > 0 ? `${summary.nullPercent.toFixed(1)}%` : '—'
+                        summary.nullPercent > 0 ? formatPercent(summary.nullPercent / 100, 1) : '—'
                       ) : '—'}
                     </td>
                     <td className="file-overview-schema-expand" onClick={() => handleToggleExpand(col.name)}>
@@ -604,7 +622,11 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
                               <span>{statsError}</span>
                             </div>
                           ) : stats ? (
-                            <ColumnDetails stats={stats} inferredType={summary?.inferredType || col.type} />
+                            <ColumnDetails
+                              stats={stats}
+                              inferredType={summary?.inferredType || col.type}
+                              cross={crossPropsFor(col.name, cross, crossableColumns)}
+                            />
                           ) : (
                             <div className="column-details-loading">
                               <div className="loading-spinner small" />

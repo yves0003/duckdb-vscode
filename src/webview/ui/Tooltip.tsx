@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 
 interface TooltipProps {
   content: React.ReactNode;
@@ -35,7 +35,8 @@ export function Tooltip({
     setIsVisible(false);
   };
 
-  useEffect(() => {
+  // Placed before paint, so it never shows at a wrong place first.
+  useLayoutEffect(() => {
     if (isVisible && triggerRef.current && tooltipRef.current) {
       const triggerRect = triggerRef.current.getBoundingClientRect();
       const tooltipRect = tooltipRef.current.getBoundingClientRect();
@@ -61,7 +62,14 @@ export function Tooltip({
           left = triggerRect.width + 6;
           break;
       }
-      
+
+      // Keep it inside the window: a button at the edge of the panel would
+      // otherwise have its tooltip cut ("Export to file", bottom left).
+      const margin = 4;
+      const minLeft = margin - triggerRect.left;
+      const maxLeft = window.innerWidth - margin - triggerRect.left - tooltipRect.width;
+      left = Math.max(minLeft, Math.min(left, maxLeft));
+
       setCoords({ top, left });
     }
   }, [isVisible, position]);

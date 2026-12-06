@@ -2,13 +2,17 @@
   "name": "f4dataparq",
   "displayName": "f4data parquet",
   "description": "%extension.description%",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "yves0003",
   "icon": "resources/icon.png",
   "repository": {
     "type": "git",
     "url": "https://github.com/yves0003/duckdb-vscode.git"
   },
+  "bugs": {
+    "url": "https://github.com/yves0003/duckdb-vscode/issues"
+  },
+  "homepage": "https://github.com/yves0003/duckdb-vscode#readme",
   "license": "MIT",
   "engines": {
     "vscode": "^1.85.0"
