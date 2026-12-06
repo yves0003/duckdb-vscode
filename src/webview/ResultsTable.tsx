@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
-import type { ColumnStats, StatementCacheMeta, PageData } from './types';
+import type { ColumnStats, StatementCacheMeta, PageData, CrossCounts } from './types';
+import { crossKey } from './ui/CrossCounts';
 import { ColumnsPanel } from './ColumnsPanel';
 import { Modal } from './ui/Modal';
 import { SqlModal } from './ui/SqlModal';
@@ -14,7 +15,7 @@ import {
   filtersToWhereClause,
 } from './ui/FilterBar';
 import { ColumnFilterPopover } from './ui/ColumnFilterPopover';
-import { formatValue, formatTableAsText } from './utils/format';
+import { formatTableAsText } from './utils/format';
 import { Copy, Download, ExternalLink, ChevronDown, Filter, BarChart2, ArrowUp, ArrowDown, ChevronsUpDown, RefreshCw, Save, RotateCcw } from 'lucide-react';
 import { CopyButton } from './ui/CopyButton';
 import { IconButton } from './ui/IconButton';
@@ -25,6 +26,15 @@ import './styles.css';
 import { l10n } from './l10n';
 import { useGridSettings } from './gridSettings';
 import { applyColumnOrder, moveInOrder, COLUMN_DRAG_TYPE, type DropSide } from './utils/columnOrder';
+import {
+  type Selection,
+  selectionBounds,
+  isCellInSelection,
+  isWholeRowSelection,
+  isWholeColumnSelection,
+  selectionText,
+  copyTableText,
+} from './utils/selection';
 
 // Get VS Code API (exposed globally from index.tsx)
 function getVscodeApi() {
@@ -113,19 +123,46 @@ export function ResultsTable({
 }: ResultsTableProps) {
   const { cacheId, sql, columns: sourceColumns, columnTypes: sourceColumnTypes, totalRows, executionTime } = meta;
 
-  // ---- Column order (display only) ----
-  // Columns dragged in the header or the Columns panel. Only the webview's
-  // order changes: rows are keyed by column name, so nothing is re-queried.
-  // Everything below uses `columns` / `columnTypes` in display order.
+  // ---- Column order and visibility (display only) ----
+  // Columns dragged in the header or the Columns panel, and columns hidden
+  // from the Columns panel. Only the webview changes: rows are keyed by
+  // column name, so nothing is re-queried.
+  // `orderedColumns`: every column, in display order (the Columns panel).
+  // `columns` / `columnTypes`: the columns shown in the grid; everything that
+  // works with column positions (selection, copy, headers) uses these.
   const [columnOrder, setColumnOrder] = useState<string[] | null>(null);
-  const columns = useMemo(() => applyColumnOrder(sourceColumns, columnOrder), [sourceColumns, columnOrder]);
-  const columnTypes = useMemo(() => {
-    const typeOf = new Map(sourceColumns.map((c, i) => [c, sourceColumnTypes[i]]));
-    return columns.map((c) => typeOf.get(c) ?? 'VARCHAR');
-  }, [columns, sourceColumns, sourceColumnTypes]);
-  const isColumnOrderChanged = columns.some((c, i) => c !== sourceColumns[i]);
+  const [hiddenColumns, setHiddenColumns] = useState<ReadonlySet<string>>(() => new Set());
+  const orderedColumns = useMemo(() => applyColumnOrder(sourceColumns, columnOrder), [sourceColumns, columnOrder]);
+  const typeOfColumn = useMemo(
+    () => new Map(sourceColumns.map((c, i) => [c, sourceColumnTypes[i] || 'VARCHAR'])),
+    [sourceColumns, sourceColumnTypes]
+  );
+  const orderedColumnTypes = useMemo(
+    () => orderedColumns.map((c) => typeOfColumn.get(c) ?? 'VARCHAR'),
+    [orderedColumns, typeOfColumn]
+  );
+  const columns = useMemo(
+    () => (hiddenColumns.size === 0 ? orderedColumns : orderedColumns.filter((c) => !hiddenColumns.has(c))),
+    [orderedColumns, hiddenColumns]
+  );
+  const columnTypes = useMemo(() => columns.map((c) => typeOfColumn.get(c) ?? 'VARCHAR'), [columns, typeOfColumn]);
+  const isColumnOrderChanged = orderedColumns.some((c, i) => c !== sourceColumns[i]);
+  const hiddenCount = sourceColumns.length - columns.length;
   const columnsRef = useRef(columns);
   columnsRef.current = columns;
+  const orderedColumnsRef = useRef(orderedColumns);
+  orderedColumnsRef.current = orderedColumns;
+
+  // Numeric columns shown without thousands separators (codes, ids…), on
+  // top of the fileViewer.numberFormat setting.
+  const [rawNumberColumns, setRawNumberColumns] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleRawNumbers = useCallback((column: string) => {
+    setRawNumberColumns((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(column)) next.add(column);
+      return next;
+    });
+  }, []);
 
   // ---- Sort / filter state ----
   const [sort, setSort] = useState<{ column: string | null; direction: SortDirection }>({
@@ -185,7 +222,7 @@ export function ResultsTable({
    */
   const [columnWidths, setColumnWidths] = useState<Record<string, number>>({});
   /** Grid font size in px from the fileViewer.fontSize setting; 0 = editor size. */
-  const { fontSize: gridFontSize, cellPaddingVertical, cellPaddingHorizontal } = useGridSettings();
+  const { fontSize: gridFontSize, cellPaddingVertical, cellPaddingHorizontal, numberFormat } = useGridSettings();
   // Cell spacing goes through CSS variables used by the .results-grid rules.
   const gridStyle = {
     ...(gridFontSize ? { fontSize: gridFontSize } : {}),
@@ -217,19 +254,35 @@ export function ResultsTable({
   const [cellSaveError, setCellSaveError] = useState<string | null>(null);
 
   // Selection state — uses ABSOLUTE row indexes (over the full filtered result set).
-  interface CellPosition { row: number; col: number; }
-  interface Selection { start: CellPosition; end: CellPosition; }
   const [selection, setSelection] = useState<Selection | null>(null);
 
-  // Selections are column positions, so they are cleared when columns move.
+  // Selections are column positions, so they are cleared when columns move
+  // or are hidden. Moves apply to the full order, so hidden columns keep
+  // their place.
   const moveColumn = useCallback((column: string, target: string, side: DropSide) => {
-    const next = moveInOrder(columnsRef.current, column, target, side);
+    const next = moveInOrder(orderedColumnsRef.current, column, target, side);
     if (!next) return;
     setColumnOrder(next);
     setSelection(null);
   }, []);
   const resetColumnOrder = useCallback(() => {
     setColumnOrder(null);
+    setSelection(null);
+  }, []);
+  const toggleColumnVisibility = useCallback((column: string) => {
+    setHiddenColumns((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(column)) {
+        // Keep at least one column in the grid.
+        if (columnsRef.current.length <= 1) return prev;
+        next.add(column);
+      }
+      return next;
+    });
+    setSelection(null);
+  }, []);
+  const showAllColumns = useCallback(() => {
+    setHiddenColumns(new Set());
     setSelection(null);
   }, []);
 
@@ -253,6 +306,14 @@ export function ResultsTable({
   });
   const [initialExpandedColumn, setInitialExpandedColumn] = useState<string | null>(null);
   const [columnStatsMap, setColumnStatsMap] = useState<Record<string, ColumnStats | null>>({});
+
+  // ---- "Cross with" (Columns panel) ----
+  // Chosen per column; counts keyed by crossKey(group, item) and dropped
+  // when filters change, like the column stats.
+  const [crossChoices, setCrossChoices] = useState<Record<string, string>>({});
+  const [crossData, setCrossData] = useState<Record<string, CrossCounts>>({});
+  const [crossLoading, setCrossLoading] = useState<ReadonlySet<string>>(() => new Set());
+  const [crossErrors, setCrossErrors] = useState<Record<string, string>>({});
   const [loadingStatsColumn, setLoadingStatsColumn] = useState<string | null>(null);
   const [statsError, setStatsError] = useState<string | null>(null);
   const [columnSummaries, setColumnSummaries] = useState<Array<{ name: string; distinctCount: number; nullPercent: number; inferredType: string }>>([]);
@@ -509,6 +570,18 @@ export function ResultsTable({
         }
         setStatsError(message.error || null);
         setLoadingStatsColumn(null);
+      } else if (message.type === 'crossCounts' && message.cacheId === cacheId) {
+        const key = crossKey(message.groupColumn, message.itemColumn);
+        setCrossLoading((prev) => {
+          const next = new Set(prev);
+          next.delete(key);
+          return next;
+        });
+        if (message.data) {
+          setCrossData((prev) => ({ ...prev, [key]: message.data }));
+        } else {
+          setCrossErrors((prev) => ({ ...prev, [key]: message.error || l10n.t("Failed to count combinations") }));
+        }
       } else if (message.type === 'columnSummaries' && message.cacheId === cacheId) {
         if (message.data) setColumnSummaries(message.data);
         setLoadingSummaries(false);
@@ -532,11 +605,7 @@ export function ResultsTable({
         } else if (message.data) {
           const { columns: copyColumns, rows: copyRows, maxCopyRows: limit } = message.data;
           // Same columns, in the order shown in the grid.
-          const shown = columnsRef.current;
-          const ordered = shown.length === copyColumns.length && shown.every((c) => copyColumns.includes(c))
-            ? shown
-            : copyColumns;
-          const text = formatTableAsText(ordered, copyRows);
+          const text = copyTableText(columnsRef.current, copyColumns, copyRows);
           navigator.clipboard.writeText(text).then(() => {
             const rowCount = copyRows.length;
             const label = rowCount >= limit
@@ -672,7 +741,37 @@ export function ResultsTable({
   // Clear column stats when filters change (stats need re-computation).
   useEffect(() => {
     setColumnStatsMap({});
+    setCrossData({});
+    setCrossErrors({});
   }, [activeWhereClause]);
+
+  const requestCrossCounts = useCallback((groupColumn: string, itemColumn: string) => {
+    if (!cacheId) return;
+    const key = crossKey(groupColumn, itemColumn);
+    setCrossLoading((prev) => new Set(prev).add(key));
+    setCrossErrors((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    getVscodeApi()?.postMessage({
+      type: 'requestCrossCounts',
+      cacheId,
+      groupColumn,
+      itemColumn,
+      whereClause: activeWhereClause,
+    });
+  }, [cacheId, activeWhereClause]);
+
+  const chooseCross = useCallback((column: string, crossColumn: string | null) => {
+    setCrossChoices((prev) => {
+      const next = { ...prev };
+      if (crossColumn) next[column] = crossColumn;
+      else delete next[column];
+      return next;
+    });
+  }, []);
 
   const requestColumnStats = useCallback((columnName: string) => {
     if (!cacheId) return;
@@ -781,32 +880,20 @@ export function ResultsTable({
     return chunk ? chunk[rowIdx % pageSize] ?? null : null;
   }, [chunks, pageSize]);
 
-  const isCellSelected = useCallback((rowIdx: number, colIdx: number): boolean => {
-    if (!selection) return false;
-    const minRow = Math.min(selection.start.row, selection.end.row);
-    const maxRow = Math.max(selection.start.row, selection.end.row);
-    const minCol = Math.min(selection.start.col, selection.end.col);
-    const maxCol = Math.max(selection.start.col, selection.end.col);
-    return rowIdx >= minRow && rowIdx <= maxRow && colIdx >= minCol && colIdx <= maxCol;
-  }, [selection]);
+  const isCellSelected = useCallback(
+    (rowIdx: number, colIdx: number): boolean => isCellInSelection(selection, rowIdx, colIdx),
+    [selection]
+  );
 
-  const isRowSelected = useCallback((rowIdx: number): boolean => {
-    if (!selection) return false;
-    const minRow = Math.min(selection.start.row, selection.end.row);
-    const maxRow = Math.max(selection.start.row, selection.end.row);
-    const minCol = Math.min(selection.start.col, selection.end.col);
-    const maxCol = Math.max(selection.start.col, selection.end.col);
-    return rowIdx >= minRow && rowIdx <= maxRow && minCol === 0 && maxCol === columns.length - 1;
-  }, [selection, columns.length]);
+  const isRowSelected = useCallback(
+    (rowIdx: number): boolean => isWholeRowSelection(selection, rowIdx, columns.length),
+    [selection, columns.length]
+  );
 
-  const isColumnSelected = useCallback((colIdx: number): boolean => {
-    if (!selection) return false;
-    const minRow = Math.min(selection.start.row, selection.end.row);
-    const maxRow = Math.max(selection.start.row, selection.end.row);
-    const minCol = Math.min(selection.start.col, selection.end.col);
-    const maxCol = Math.max(selection.start.col, selection.end.col);
-    return colIdx >= minCol && colIdx <= maxCol && minRow === 0 && maxRow === filteredRowCount - 1;
-  }, [selection, filteredRowCount]);
+  const isColumnSelected = useCallback(
+    (colIdx: number): boolean => isWholeColumnSelection(selection, colIdx, filteredRowCount),
+    [selection, filteredRowCount]
+  );
 
   const handleCellClick = useCallback((rowIdx: number, colIdx: number, e: React.MouseEvent) => {
     if (e.shiftKey && selection) {
@@ -902,40 +989,18 @@ export function ResultsTable({
       }
       return formatTableAsText(columns, rendered);
     }
-    const minRow = Math.min(selection.start.row, selection.end.row);
-    const maxRow = Math.max(selection.start.row, selection.end.row);
-    const minCol = Math.min(selection.start.col, selection.end.col);
-    const maxCol = Math.max(selection.start.col, selection.end.col);
-    const selectedCols = columns.slice(minCol, maxCol + 1);
-    if (minRow === maxRow && minCol === maxCol) {
-      const row = lookupRow(minRow);
-      return row ? formatValue(row[columns[minCol]]) : '';
-    }
-    const effectiveMax = Math.min(maxRow, minRow + SELECTION_ROW_CAP - 1);
-    const truncated = maxRow > effectiveMax;
-    const lines: string[] = [];
-    for (let r = minRow; r <= effectiveMax; r++) {
-      const row = lookupRow(r);
-      if (!row) {
-        // Row not cached yet — placeholder so column alignment is preserved.
-        lines.push(selectedCols.map(() => '').join('\t'));
-      } else {
-        lines.push(selectedCols.map((col) => formatValue(row[col])).join('\t'));
-      }
-    }
-    if (truncated) {
+    return selectionText(selection, {
+      columns,
+      lookupRow,
+      rowCap: SELECTION_ROW_CAP,
       // Mention this in-line so the user knows why the copy is shorter.
-      lines.push(l10n.t('-- truncated at {0} rows; use "Copy Table" for the full export', SELECTION_ROW_CAP.toLocaleString()));
-    }
-    return lines.join('\n');
+      truncatedNote: (cap) => l10n.t('-- truncated at {0} rows; use "Copy Table" for the full export', cap.toLocaleString()),
+    });
   }, [selection, columns, lookupRow, renderStart, renderEnd]);
 
   const getSelectionLabel = useCallback((): string => {
     if (!selection) return l10n.t('visible rows');
-    const minRow = Math.min(selection.start.row, selection.end.row);
-    const maxRow = Math.max(selection.start.row, selection.end.row);
-    const minCol = Math.min(selection.start.col, selection.end.col);
-    const maxCol = Math.max(selection.start.col, selection.end.col);
+    const { minRow, maxRow, minCol, maxCol } = selectionBounds(selection);
     const rowCount = maxRow - minRow + 1;
     const colCount = maxCol - minCol + 1;
     if (rowCount === 1 && colCount === 1) return l10n.t('cell');
@@ -1001,10 +1066,7 @@ export function ResultsTable({
 
   const selectionInfo = useMemo(() => {
     if (!selection) return null;
-    const minRow = Math.min(selection.start.row, selection.end.row);
-    const maxRow = Math.max(selection.start.row, selection.end.row);
-    const minCol = Math.min(selection.start.col, selection.end.col);
-    const maxCol = Math.max(selection.start.col, selection.end.col);
+    const { minRow, maxRow, minCol, maxCol } = selectionBounds(selection);
     const rowCount = maxRow - minRow + 1;
     const colCount = maxCol - minCol + 1;
     if (rowCount === 1 && colCount === 1) return null;
@@ -1049,24 +1111,30 @@ export function ResultsTable({
   // real rows are drawn, measure each column and keep that width for this
   // column set. A width the user sets by dragging takes precedence.
   // --------------------------------------------------------------------------
-  // Font size and horizontal spacing are part of the key: changing them
+  // Font size, horizontal spacing and number format are part of the key: changing them
   // re-measures the columns.
   const columnsKey = useMemo(
-    () => [gridFontSize, cellPaddingHorizontal, ...sourceColumns].join('\u0000'),
-    [sourceColumns, gridFontSize, cellPaddingHorizontal]
+    () => [gridFontSize, cellPaddingHorizontal, numberFormat, ...sourceColumns].join('\u0000'),
+    [sourceColumns, gridFontSize, cellPaddingHorizontal, numberFormat]
   );
   const [autoWidths, setAutoWidths] = useState<{ key: string; widths: Record<string, number> } | null>(null);
   const hasRenderedRows = visibleRows.some((r) => r.row !== null);
 
+  // Columns hidden at the first measure are measured when shown again;
+  // the others keep their width.
   useLayoutEffect(() => {
-    if (autoWidths?.key === columnsKey || !hasRenderedRows) return;
+    if (!hasRenderedRows) return;
+    const known = autoWidths?.key === columnsKey ? autoWidths.widths : null;
+    if (known && columns.every((c) => known[c] !== undefined)) return;
     const headerRow = headerRowRef.current;
     if (!headerRow) return;
     const headers = headerRow.querySelectorAll<HTMLTableCellElement>('th:not(.row-number-header)');
     if (headers.length !== columns.length) return;
-    const widths: Record<string, number> = {};
+    const widths: Record<string, number> = { ...(known ?? {}) };
     headers.forEach((th, idx) => {
-      widths[columns[idx]] = Math.ceil(th.getBoundingClientRect().width);
+      if (widths[columns[idx]] === undefined) {
+        widths[columns[idx]] = Math.ceil(th.getBoundingClientRect().width);
+      }
     });
     setAutoWidths({ key: columnsKey, widths });
   }, [autoWidths, columnsKey, columns, hasRenderedRows]);
@@ -1125,7 +1193,7 @@ export function ResultsTable({
 
       {showColumnsPanel && (
         <ColumnsPanel
-          columns={columns}
+          columns={orderedColumns}
           onClose={() => { setShowColumnsPanel(false); setInitialExpandedColumn(null); }}
           onRequestStats={requestColumnStats}
           columnStats={columnStatsMap}
@@ -1138,8 +1206,20 @@ export function ResultsTable({
           loadingSummaries={loadingSummaries}
           summariesLoaded={summariesLoaded}
           onGenerateSummaries={requestColumnSummaries}
-          columnTypes={columnTypes}
+          columnTypes={orderedColumnTypes}
           onMoveColumn={moveColumn}
+          hiddenColumns={hiddenColumns}
+          onToggleColumnVisibility={toggleColumnVisibility}
+          onShowAllColumns={showAllColumns}
+          numberFormat={numberFormat}
+          rawNumberColumns={rawNumberColumns}
+          onToggleRawNumbers={toggleRawNumbers}
+          crossChoices={crossChoices}
+          crossData={crossData}
+          crossLoading={crossLoading}
+          crossErrors={crossErrors}
+          onChooseCross={chooseCross}
+          onRequestCross={requestCrossCounts}
           isColumnOrderChanged={isColumnOrderChanged}
           onResetColumnOrder={resetColumnOrder}
         />
@@ -1198,10 +1278,14 @@ export function ResultsTable({
             className={`stat stat-clickable ${showColumnsPanel ? 'active' : ''}`}
             data-columns-panel-toggle
             onClick={() => setShowColumnsPanel(!showColumnsPanel)}
-            title={l10n.t("Toggle columns panel")}
+            title={hiddenCount > 0 ? l10n.t("Toggle columns panel ({0} hidden)", hiddenCount) : l10n.t("Toggle columns panel")}
           >
             <span className="stat-label">{l10n.t("cols")}</span>
-            <span className="stat-value">{columns.length}</span>
+            <span className="stat-value">
+              {hiddenCount > 0
+                ? <>{columns.length} <span className="stat-total">/ {sourceColumns.length}</span></>
+                : columns.length}
+            </span>
           </button>
           {sort.column && (
             <div className="stat">
@@ -1408,7 +1492,7 @@ export function ResultsTable({
                         onDoubleClick={() => handleCellDoubleClick(index, colIdx)}
                         onContextMenu={() => handleCellContextMenu(index, colIdx)}
                       >
-                        <CellValue value={row[col]} type={columnTypes[colIdx]} />
+                        <CellValue value={row[col]} type={columnTypes[colIdx]} numberFormat={rawNumberColumns.has(col) ? 'raw' : numberFormat} />
                       </td>
                     ))}
                   </tr>
@@ -1604,7 +1688,7 @@ function ResizableHeader({ column, width, isSorted, sortDirection, isSelected, h
       onDragEnd={onDragEnd}
     >
       <div className="th-content">
-        <span className="col-name" onClick={onSelect}>{column}</span>
+        <span className="col-name" onClick={onSelect} title={l10n.t("Click to select the column")}>{column}</span>
         <div className="th-actions">
           <CopyButton text={column} title={l10n.t("Copy \"{0}\"", column)} className="th-copy-btn" size={12} />
           {onOpenFilter && (

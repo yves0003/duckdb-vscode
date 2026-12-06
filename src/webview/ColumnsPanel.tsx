@@ -9,12 +9,18 @@ import { FuzzyHighlight, EMPTY_POSITIONS } from './ui/FuzzyHighlight';
 import { CopyButton } from './ui/CopyButton';
 import { formatCount } from './utils/format';
 import { 
-  X, ChevronRight, ChevronDown, Search, BarChart2, GripVertical,
+  X, ChevronRight, ChevronDown, Search, BarChart2, GripVertical, Eye, EyeOff,
 } from 'lucide-react';
 import { getTypeIcon } from './utils/typeIcons';
 import './styles.css';
 import { l10n } from './l10n';
 import { COLUMN_DRAG_TYPE, type DropSide } from './utils/columnOrder';
+import { useGridSettings, type NumberFormat } from './gridSettings';
+import type { CrossCounts } from './types';
+import { crossKey, type CrossProps } from './ui/CrossCounts';
+
+/** Numeric column types, for the "thousands separators" switch. */
+const NUMERIC_TYPE = /^(U?(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT)|INT\d*|FLOAT\d*|DOUBLE|REAL|DECIMAL|NUMERIC|BIGNUM|VARINT)\b/i;
 
 // Sort options for columns
 type SortOption = 'default' | 'name-asc' | 'name-desc' | 'unique-asc' | 'unique-desc' | 'null-asc' | 'null-desc';
@@ -39,6 +45,22 @@ interface ColumnsPanelProps {
   onMoveColumn: (column: string, target: string, side: DropSide) => void;
   isColumnOrderChanged: boolean;
   onResetColumnOrder: () => void;
+  /** Columns hidden from the grid (still listed here, dimmed). */
+  hiddenColumns: ReadonlySet<string>;
+  onToggleColumnVisibility: (column: string) => void;
+  onShowAllColumns: () => void;
+  /** The fileViewer.numberFormat setting. */
+  numberFormat: NumberFormat;
+  /** Numeric columns shown without thousands separators. */
+  rawNumberColumns: ReadonlySet<string>;
+  onToggleRawNumbers: (column: string) => void;
+  /** "Cross with": crossed column per column, and the counts computed so far. */
+  crossChoices: Record<string, string>;
+  crossData: Record<string, CrossCounts>;
+  crossLoading: ReadonlySet<string>;
+  crossErrors: Record<string, string>;
+  onChooseCross: (column: string, crossColumn: string | null) => void;
+  onRequestCross: (column: string, crossColumn: string) => void;
 }
 
 export function ColumnsPanel({
@@ -59,6 +81,18 @@ export function ColumnsPanel({
   onMoveColumn,
   isColumnOrderChanged,
   onResetColumnOrder,
+  hiddenColumns,
+  onToggleColumnVisibility,
+  onShowAllColumns,
+  numberFormat,
+  rawNumberColumns,
+  onToggleRawNumbers,
+  crossChoices,
+  crossData,
+  crossLoading,
+  crossErrors,
+  onChooseCross,
+  onRequestCross,
 }: ColumnsPanelProps) {
   // Until the user generates stats (or if SUMMARIZE failed), list columns
   // with their declared types only — Unique / Null % stay blank.
@@ -276,6 +310,33 @@ export function ColumnsPanel({
     }
   };
 
+  // "Cross with" of a column: its choice and the matching counts. Numeric
+  // columns are left out unless fileViewer.crossNumericColumns is on.
+  const { crossNumericColumns } = useGridSettings();
+  const isNumericColumn = useMemo(() => {
+    const numeric = new Set(columns.filter((_, i) => NUMERIC_TYPE.test((columnTypes[i] ?? '').trim())));
+    return (c: string) => numeric.has(c);
+  }, [columns, columnTypes]);
+  const crossableColumns = useMemo(
+    () => (crossNumericColumns ? columns : columns.filter((c) => !isNumericColumn(c))),
+    [columns, crossNumericColumns, isNumericColumn]
+  );
+  const crossProps = (column: string): CrossProps | undefined => {
+    if (!crossNumericColumns && isNumericColumn(column)) return undefined;
+    const chosen = crossChoices[column];
+    const choice = chosen && crossableColumns.includes(chosen) ? chosen : undefined;
+    const key = choice ? crossKey(column, choice) : '';
+    return {
+      columns: crossableColumns,
+      choice,
+      onChoose: (c) => onChooseCross(column, c),
+      data: choice ? crossData[key] : undefined,
+      loading: choice ? crossLoading.has(key) : false,
+      error: choice ? crossErrors[key] ?? null : null,
+      onRequest: onRequestCross,
+    };
+  };
+
   // Toggle sort when clicking a header: none -> desc -> asc -> none
   const handleHeaderSort = (column: 'name' | 'unique' | 'null') => {
     const ascKey = `${column}-asc` as SortOption;
@@ -318,6 +379,15 @@ export function ColumnsPanel({
           {hiddenCount > 0 && <span className="columns-hidden-count">{l10n.t("({0} hidden)", hiddenCount)}</span>}
         </span>
         <div className="columns-header-actions">
+          {hiddenColumns.size > 0 && (
+            <button
+              className="columns-reset-order"
+              onClick={onShowAllColumns}
+              title={l10n.t("Show the {0} hidden columns in the grid", hiddenColumns.size)}
+            >
+              {l10n.t("Show all")}
+            </button>
+          )}
           {isColumnOrderChanged && (
             <button
               className="columns-reset-order"
@@ -334,7 +404,7 @@ export function ColumnsPanel({
               label={l10n.t("Empty")}
             />
           )}
-          <IconButton icon={<X size={16} />} tooltip={l10n.t("Close")} onClick={onClose} />
+          <IconButton icon={<X size={16} />} label={l10n.t("Close")} onClick={onClose} />
         </div>
       </div>
       
@@ -364,7 +434,7 @@ export function ColumnsPanel({
 
       {!summariesLoaded && !loadingSummaries && (
         <div className="columns-generate-stats">
-          <button className="btn" onClick={onGenerateSummaries}>
+          <button className="btn btn-generate-stats" onClick={onGenerateSummaries}>
             <BarChart2 size={12} />
             {l10n.t("Generate stats for all columns")}
           </button>
@@ -372,7 +442,7 @@ export function ColumnsPanel({
       )}
 
       {/* Column list header */}
-      <div className="columns-list-header">
+      <div className={`columns-list-header ${canReorder ? 'reorderable' : ''}`}>
         <span className="columns-list-header-type" title={l10n.t("Data type")}></span>
         <span 
           className={`columns-list-header-name sortable ${sortOption.startsWith('name') ? 'sorted' : ''}`}
@@ -395,6 +465,7 @@ export function ColumnsPanel({
         >
           {l10n.t("Null %")}{getSortIndicator('null')}
         </span>
+        <span className="columns-list-header-visibility" title={l10n.t("Shown in the grid")}><Eye size={12} /></span>
         <span className="columns-list-header-expand"></span>
       </div>
       
@@ -415,6 +486,15 @@ export function ColumnsPanel({
             error={loadingStats === summary.name ? statsError : null}
             highlightPositions={fuzzyPositions.get(summary.name) ?? EMPTY_POSITIONS}
             hasSummary={hasSummaries}
+            cross={crossProps(summary.name)}
+            isHidden={hiddenColumns.has(summary.name)}
+            canHide={hiddenColumns.size < columnSummaries.length - 1}
+            onToggleVisibility={() => onToggleColumnVisibility(summary.name)}
+            rawNumbers={
+              numberFormat === 'grouped' && NUMERIC_TYPE.test(summary.inferredType.trim())
+                ? { isRaw: rawNumberColumns.has(summary.name), onToggle: () => onToggleRawNumbers(summary.name) }
+                : undefined
+            }
             drag={canReorder ? {
               isDragged: dragged === summary.name,
               dropSide: dropTarget?.column === summary.name ? dropTarget.side : null,
@@ -453,6 +533,15 @@ interface ColumnRowProps {
   error: string | null;
   highlightPositions: Set<number>;
   hasSummary: boolean;
+  /** "Cross with" of the top values (none for numeric columns by default). */
+  cross: CrossProps | undefined;
+  /** Hidden from the grid. */
+  isHidden: boolean;
+  /** False when this is the last column shown (it cannot be hidden). */
+  canHide: boolean;
+  onToggleVisibility: () => void;
+  /** Set for numeric columns while the grid groups thousands. */
+  rawNumbers?: { isRaw: boolean; onToggle: () => void };
   /** Set when the row can be dragged to move the grid column. */
   drag?: {
     isDragged: boolean;
@@ -479,12 +568,12 @@ function orderSummaries(summaries: ColumnSummary[], columns: string[]): ColumnSu
   return [...ordered, ...summaries.filter((s) => !listed.has(s.name))];
 }
 
-function ColumnRow({ summary, isExpanded, onClick, stats, isLoading, error, highlightPositions, hasSummary, drag }: ColumnRowProps) {
+function ColumnRow({ summary, isExpanded, onClick, stats, isLoading, error, highlightPositions, hasSummary, cross, isHidden, canHide, onToggleVisibility, rawNumbers, drag }: ColumnRowProps) {
   const TypeIcon = getTypeIcon(summary.inferredType);
   
   return (
     <div
-      className={`column-row ${isExpanded ? 'expanded' : ''} ${drag?.isDragged ? 'dragging' : ''} ${drag?.dropSide ? `drop-${drag.dropSide}` : ''}`}
+      className={`column-row ${isExpanded ? 'expanded' : ''} ${isHidden ? 'hidden-in-grid' : ''} ${drag?.isDragged ? 'dragging' : ''} ${drag?.dropSide ? `drop-${drag.dropSide}` : ''}`}
       data-column-name={summary.name}
     >
       <div
@@ -533,6 +622,16 @@ function ColumnRow({ summary, isExpanded, onClick, stats, isLoading, error, high
         <span className="column-null-pct" title={l10n.t("% null")}>
           {hasSummary && summary.nullPercent > 0 ? `${summary.nullPercent.toFixed(1)}%` : '—'}
         </span>
+        <button
+          className={`column-visibility-btn ${isHidden ? 'off' : ''}`}
+          onClick={(e) => { e.stopPropagation(); onToggleVisibility(); }}
+          disabled={!isHidden && !canHide}
+          title={isHidden
+            ? l10n.t("Show this column in the grid")
+            : canHide ? l10n.t("Hide this column from the grid") : l10n.t("The last shown column cannot be hidden")}
+        >
+          {isHidden ? <EyeOff size={13} /> : <Eye size={13} />}
+        </button>
         <span className="column-expand-icon">
           {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
         </span>
@@ -540,6 +639,15 @@ function ColumnRow({ summary, isExpanded, onClick, stats, isLoading, error, high
       
       {isExpanded && (
         <div className="column-row-details">
+          {rawNumbers && (
+            <label
+              className="column-raw-numbers"
+              title={l10n.t("For codes and identifiers stored as numbers: 75001 instead of 75 001")}
+            >
+              <input type="checkbox" checked={!rawNumbers.isRaw} onChange={rawNumbers.onToggle} />
+              {l10n.t("Thousands separators in the grid")}
+            </label>
+          )}
           {isLoading ? (
             <div className="column-details-loading">
               <div className="loading-spinner small" />
@@ -551,7 +659,7 @@ function ColumnRow({ summary, isExpanded, onClick, stats, isLoading, error, high
               <span>{error}</span>
             </div>
           ) : stats ? (
-            <ColumnDetails stats={stats} inferredType={summary.inferredType} />
+            <ColumnDetails stats={stats} inferredType={summary.inferredType} cross={cross} />
           ) : (
             <div className="column-details-loading">
               <div className="loading-spinner small" />

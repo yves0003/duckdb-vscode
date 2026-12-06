@@ -4,6 +4,7 @@
  */
 import * as vscode from "vscode";
 import { trackResultsPanel, webviewBodyAttributes } from "./resultsPanels";
+import { handleCrossCountsRequest } from "./crossCountsMessage";
 import * as path from "path";
 import {
   getDuckDBService,
@@ -430,6 +431,10 @@ function setupMessageHandler(
 
         case "requestColumnStats":
           await handleRequestColumnStats(panel, message, db);
+          break;
+
+        case "requestCrossCounts":
+          await handleCrossCountsRequest(panel.webview, message, db);
           break;
 
         case "export":

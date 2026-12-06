@@ -1,7 +1,8 @@
 /**
  * Display settings of the results grid and column stats
  * (`f4dataprqt.fileViewer.fontSize`, `cellPaddingVertical`,
- * `cellPaddingHorizontal` and `statsDecimals`).
+ * `cellPaddingHorizontal`, `statsDecimals`, `numberFormat` and
+ * `crossNumericColumns`).
  *
  * The extension puts them in the page's `data-grid` attribute as JSON and
  * posts `{ type: 'gridSettings', settings }` when one of them changes.
@@ -17,13 +18,21 @@ export interface GridSettings {
   cellPaddingHorizontal: number;
   /** Maximum digits after the decimal point in column stats. */
   statsDecimals: number;
+  /** Numbers in grid cells: thousands separators, or as stored. */
+  numberFormat: NumberFormat;
+  /** "Cross with" offered for numeric columns, and listing them. */
+  crossNumericColumns: boolean;
 }
+
+export type NumberFormat = 'grouped' | 'raw';
 
 export const DEFAULT_GRID_SETTINGS: GridSettings = {
   fontSize: 10,
   cellPaddingVertical: 2,
   cellPaddingHorizontal: 6,
   statsDecimals: 2,
+  numberFormat: 'grouped',
+  crossNumericColumns: false,
 };
 
 function clean(raw: unknown): GridSettings {
@@ -36,6 +45,8 @@ function clean(raw: unknown): GridSettings {
     cellPaddingHorizontal: num(r.cellPaddingHorizontal, DEFAULT_GRID_SETTINGS.cellPaddingHorizontal),
     // Intl accepts 0–20 fraction digits.
     statsDecimals: Math.min(20, Math.round(num(r.statsDecimals, DEFAULT_GRID_SETTINGS.statsDecimals))),
+    numberFormat: r.numberFormat === 'raw' ? 'raw' : 'grouped',
+    crossNumericColumns: r.crossNumericColumns === true,
   };
 }
 

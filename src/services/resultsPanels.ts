@@ -24,6 +24,8 @@ export const GRID_SETTINGS = [
   "fileViewer.cellPaddingVertical",
   "fileViewer.cellPaddingHorizontal",
   "fileViewer.statsDecimals",
+  "fileViewer.numberFormat",
+  "fileViewer.crossNumericColumns",
 ] as const;
 
 /**
@@ -35,6 +37,8 @@ export function gridSettings(): {
   cellPaddingVertical: number;
   cellPaddingHorizontal: number;
   statsDecimals: number;
+  numberFormat: "grouped" | "raw";
+  crossNumericColumns: boolean;
 } {
   const config = vscode.workspace.getConfiguration("f4dataprqt");
   const num = (key: string, fallback: number) => {
@@ -46,6 +50,8 @@ export function gridSettings(): {
     cellPaddingVertical: num("fileViewer.cellPaddingVertical", 2),
     cellPaddingHorizontal: num("fileViewer.cellPaddingHorizontal", 6),
     statsDecimals: num("fileViewer.statsDecimals", 2),
+    numberFormat: config.get<string>("fileViewer.numberFormat") === "raw" ? "raw" : "grouped",
+    crossNumericColumns: config.get<boolean>("fileViewer.crossNumericColumns", false) === true,
   };
 }
 

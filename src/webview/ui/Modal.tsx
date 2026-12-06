@@ -45,6 +45,7 @@ export function Modal({ title, onClose, onCopy, copyLabel = 'Copy', hint, size, 
             <IconButton
               icon={copied ? <Check size={14} /> : <Copy size={14} />}
               tooltip={copyLabel}
+              tooltipPosition="bottom"
               onClick={handleCopy}
             />
             {actions?.map((action, i) => (
@@ -52,12 +53,14 @@ export function Modal({ title, onClose, onCopy, copyLabel = 'Copy', hint, size, 
                 key={i}
                 icon={action.icon}
                 tooltip={action.label}
+                tooltipPosition="bottom"
                 onClick={action.onClick}
               />
             ))}
             <IconButton
               icon={<X size={14} />}
               tooltip={l10n.t("Close (Esc)")}
+              tooltipPosition="bottom"
               onClick={onClose}
               className="modal-close"
             />

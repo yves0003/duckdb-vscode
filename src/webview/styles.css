@@ -10,6 +10,9 @@
   --bg-secondary: var(--vscode-sideBar-background, #181825);
   --bg-surface: var(--vscode-editorWidget-background, #1e1e2e);
   --bg-hover: var(--vscode-list-hoverBackground, #313244);
+  /* Light tint for button hovers, type badges and expanded details. VS Code's
+     toolbar hover color is translucent, so it works on any background. */
+  --bg-tertiary: var(--vscode-toolbar-hoverBackground, rgba(127, 127, 127, 0.18));
 
   /* Text colors — from VS Code theme */
   --text-primary: var(--vscode-editor-foreground, #cdd6f4);
@@ -24,6 +27,8 @@
   --accent-pink: var(--vscode-terminal-ansiMagenta, #f5c2e7);
   --accent-red: var(--vscode-errorForeground, #f38ba8);
   --accent-peach: var(--vscode-debugTokenExpression-number, #fab387);
+  /* Generic accent (resize handles while dragging). */
+  --accent: var(--accent-blue);
 
   /* Border colors — from VS Code theme */
   --border: var(--vscode-panel-border, #313244);
@@ -41,9 +46,14 @@
   
   /* Typography */
   --font-mono: var(--vscode-editor-font-family, 'JetBrains Mono', 'Fira Code', 'SF Mono', 'Cascadia Code', 'Consolas', monospace);
+  --font-size-xs: 10px;
   --font-size-sm: 11px;
+  --font-size-md: 12px;
   --font-size-base: var(--vscode-editor-font-size, 12px);
   --font-size-lg: 13px;
+
+  /* Corners */
+  --radius-sm: 3px;
 }
 
 * {
@@ -820,8 +830,11 @@ th {
   padding: var(--cell-pad-y, 2px) var(--cell-pad-x, 6px);
 }
 
+/* Headers get more vertical room than the cells (6px top and bottom with the
+   default 2px cell padding). Left and right match the cells, so header names
+   line up with the values below. */
 .results-grid .th-content {
-  padding: calc(var(--cell-pad-y, 2px) + 2px) var(--cell-pad-x, 6px);
+  padding: calc(var(--cell-pad-y, 2px) + 4px) var(--cell-pad-x, 6px);
 }
 
 .results-grid .row-number {
@@ -857,18 +870,25 @@ th.resizing {
   justify-content: space-between;
   gap: var(--space-sm);
   padding: var(--space-md) var(--space-md);
-  cursor: pointer;
 }
 
+/* Only the name selects the column (click) and reacts to the hover; the
+   rest of the header is the area to drag the column from. As wide as its
+   text, plus a few invisible pixels so short names stay easy to click. */
 .col-name {
   color: var(--accent-blue);
   cursor: pointer;
-  flex: 1;
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 2px 4px;
+  margin: -2px -4px;
   user-select: text;
 }
 
+/* Hover: a color change instead of an underline. Cyan, because many themes
+   give textLink.activeForeground the same blue as the name itself. */
 .col-name:hover {
-  text-decoration: underline;
+  color: var(--accent-cyan);
 }
 
 /* Header Actions Container */
@@ -1900,6 +1920,27 @@ button.stat-clickable.active .stat-value {
   white-space: nowrap;
 }
 
+/* "Generate stats for all columns" (Columns panel and schema overview):
+   VS Code's primary button colors and UI font, so the main action of an
+   empty panel stands out from the monospace grid. */
+button.btn.btn-generate-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  font-family: var(--vscode-font-family, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: var(--vscode-button-foreground, #ffffff);
+  background: var(--vscode-button-background, #0e639c);
+  border-color: var(--vscode-button-border, transparent);
+}
+
+button.btn.btn-generate-stats:hover:not(:disabled) {
+  background: var(--vscode-button-hoverBackground, #1177bb);
+}
+
 .columns-search-icon {
   color: var(--text-muted);
   flex-shrink: 0;
@@ -1941,7 +1982,9 @@ button.stat-clickable.active .stat-value {
 .columns-list-header {
   display: flex;
   align-items: center;
-  padding: var(--space-sm) var(--space-md);
+  /* Same left padding as the rows (room for their copy button, and for the
+     drag grip when rows can be moved), so titles line up with values. */
+  padding: var(--space-sm) var(--space-md) var(--space-sm) 28px;
   gap: var(--space-sm);
   background: var(--bg-surface);
   border-bottom: 2px solid var(--border-subtle);
@@ -1973,16 +2016,19 @@ button.stat-clickable.active .stat-value {
   flex-shrink: 0;
 }
 
+.columns-list-header.reorderable {
+  padding-left: 36px;
+}
+
+/* Sortable titles: the text changes color on hover, without a box around
+   it, so it stays aligned with the values below. */
 .columns-list-header .sortable {
   cursor: pointer;
   user-select: none;
-  padding: 2px 4px;
-  border-radius: 3px;
-  transition: all 0.1s ease;
+  transition: color 0.1s ease;
 }
 
 .columns-list-header .sortable:hover {
-  background: var(--bg-hover);
   color: var(--text-primary);
 }
 
@@ -2656,13 +2702,6 @@ button.stat-clickable.active .stat-value {
   text-align: right;
 }
 
-/* Mini Top Values */
-.mini-top-values {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
 .mini-top-value {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -2719,43 +2758,6 @@ button.stat-clickable.active .stat-value {
 
 .mini-top-value-pct {
   color: var(--text-muted);
-}
-
-/* Other bucket styling */
-.mini-top-value.other {
-  margin-top: 4px;
-  padding-top: 4px;
-  border-top: 1px dashed var(--border-subtle);
-}
-
-.mini-top-value-bar.other {
-  background: color-mix(in srgb, var(--text-secondary) 15%, transparent);
-}
-
-.mini-top-value-label.other {
-  font-style: italic;
-  color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-/* "Other" opens the rest of the values in a fixed-height scrolling list. */
-.mini-top-value.other.expandable {
-  cursor: pointer;
-}
-
-.mini-top-value.other.expandable:hover .mini-top-value-label.other {
-  color: var(--text-primary);
-}
-
-.mini-top-values-more {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 220px;
-  overflow-y: auto;
-  padding-right: 2px;
 }
 
 .mini-top-values-remainder {
@@ -3938,4 +3940,206 @@ button.column-order-stat {
 
 .column-row.drop-after {
   box-shadow: inset 0 -2px 0 var(--accent-blue);
+}
+
+/* ========================================
+   HIDDEN COLUMNS / RAW NUMBERS (Columns panel)
+   ======================================== */
+
+/* Eye column: same width in the list header and in each row. */
+.columns-list-header-visibility,
+.column-visibility-btn {
+  width: 20px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.column-visibility-btn {
+  background: none;
+  border: none;
+  padding: 2px 0;
+  color: var(--text-muted);
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.column-visibility-btn:hover:not(:disabled) {
+  color: var(--accent-blue);
+  background: var(--bg-hover);
+}
+
+.column-visibility-btn:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+
+/* A column hidden from the grid stays listed, dimmed. */
+.column-row.hidden-in-grid .column-name,
+.column-row.hidden-in-grid .column-type-icon,
+.column-row.hidden-in-grid .column-distinct,
+.column-row.hidden-in-grid .column-null-pct {
+  opacity: 0.45;
+}
+
+.column-visibility-btn.off {
+  color: var(--accent-yellow);
+}
+
+/* "Thousands separators in the grid" switch above a numeric column's stats. */
+.column-raw-numbers {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: var(--space-sm);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.column-raw-numbers input {
+  margin: 0;
+  cursor: pointer;
+}
+
+/* ========================================
+   TOP VALUES BOX and CROSS WITH (column stats)
+   ======================================== */
+
+/* "Cross with" list above the top values. */
+.cross-select-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  margin: var(--space-sm) 0;
+}
+
+.cross-select-label .column-section-title {
+  margin-bottom: 0;
+  white-space: nowrap;
+}
+
+.cross-select {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  color: var(--vscode-dropdown-foreground, var(--text-primary));
+  background: var(--vscode-dropdown-background, var(--bg-surface));
+  border: 1px solid var(--vscode-dropdown-border, var(--border));
+  border-radius: var(--radius-sm);
+  padding: 2px 4px;
+}
+
+/* "Top values" title with the button that stops crossing, on the right. */
+.top-values-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--space-xs);
+}
+
+.top-values-title .column-section-title {
+  margin-bottom: 0;
+}
+
+.top-values-cancel {
+  display: flex;
+  align-items: center;
+  background: none;
+  border: none;
+  padding: 2px;
+  color: var(--text-muted);
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.top-values-cancel:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+/* Five rows visible, plus the top half of a sixth when there is one, so
+   the box visibly scrolls for the others. */
+.top-values-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: calc(5.5 * 18px + 5 * 4px);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.top-values-box .mini-top-value {
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.mini-top-value.expandable {
+  cursor: pointer;
+}
+
+.mini-top-value.expandable:hover .mini-top-value-label {
+  color: var(--accent-blue);
+}
+
+/* A value and, when open, the values of the crossed column under it. */
+.top-value-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+/* An open value stays at the top of the box while its values scroll; it
+   leaves with the last of them (sticky within its group). */
+.mini-top-value.open {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-surface);
+}
+
+.mini-top-value-label svg {
+  vertical-align: -1px;
+  margin-right: 2px;
+}
+
+/* Values of the crossed column, under an open value. */
+.mini-top-value.sub,
+.mini-top-values-remainder.sub {
+  margin-left: 14px;
+}
+
+.mini-top-value.sub .mini-top-value-bar {
+  background: color-mix(in srgb, var(--selection-bg) 60%, transparent);
+}
+
+.top-value-modalities,
+.top-value-partner {
+  color: var(--text-muted);
+}
+
+.top-value-null {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+/* Crossing with another column: the previous list stays, dimmed, while the
+   new counts load (no jump), with a small spinner next to the title. */
+.top-values-loading {
+  opacity: 0.5;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.top-values-spinner.loading-spinner.small {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-width: 1.5px;
+  margin-left: 6px;
+  vertical-align: -1px;
 }

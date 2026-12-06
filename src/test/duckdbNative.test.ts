@@ -268,6 +268,77 @@ describe("Direct Parquet reads", () => {
     await service.dropCache(meta.cacheId);
   });
 
+  it("uses the column type, not the first value, to pick the stats", async () => {
+    const typed = path.join(dir, "typed.parquet");
+    // Text that looks like numbers, dates or booleans stays text.
+    await service.run(
+      `COPY (SELECT * FROM (VALUES
+          ('75001', '2024-01-15', '1', TIMESTAMP_NS '2024-01-15 10:00:00.123456789', true),
+          ('75001', '2024-02-01', '0', TIMESTAMP_NS '2024-01-16 10:00:00', false),
+          ('2A004', 'n/a', '1', TIMESTAMP_NS '2024-01-17 10:00:00', true)
+        ) v(postal_code, date_text, flag_text, ts_ns, flag))
+       TO '${typed.replace(/'/g, "''")}' (FORMAT PARQUET)`
+    );
+    const { meta } = (await service.openParquetDirect(typed, "q", 100)).statements[0];
+    const postal = await service.getCacheColumnStats(meta.cacheId, "postal_code");
+    assert.strictEqual(postal.type, "string");
+    assert.deepStrictEqual(
+      postal.topValues?.map((v) => [v.value, v.count]),
+      [["75001", 2], ["2A004", 1]]
+    );
+    assert.strictEqual((await service.getCacheColumnStats(meta.cacheId, "date_text")).type, "string");
+    assert.strictEqual((await service.getCacheColumnStats(meta.cacheId, "flag_text")).type, "string");
+    assert.strictEqual((await service.getCacheColumnStats(meta.cacheId, "ts_ns")).type, "date");
+    const flag = await service.getCacheColumnStats(meta.cacheId, "flag");
+    assert.strictEqual(flag.type, "string");
+    assert.strictEqual(flag.topValues?.length, 2);
+    await service.dropCache(meta.cacheId);
+  });
+
+  it("counts combinations of two columns, grouped by the first", async () => {
+    const pairs = path.join(dir, "pairs.parquet");
+    // LTV: two spellings of one label. DTI: two labels plus a missing one.
+    // NULL code once.
+    await service.run(
+      `COPY (SELECT * FROM (VALUES
+          ('LTV', 'Loan To Value'), ('LTV', 'Loan To Value'), ('LTV', ' loan to value '),
+          ('DTI', 'Debt To Income'), ('DTI', 'Debt To Income'), ('DTI', 'Dette / revenu'),
+          ('DTI', NULL), (NULL, 'Unknown')
+        ) v(code, label))
+       TO '${pairs.replace(/'/g, "''")}' (FORMAT PARQUET)`
+    );
+    const { meta } = (await service.openParquetDirect(pairs, "q", 100)).statements[0];
+
+    const byCode = await service.getCacheCrossCounts(meta.cacheId, "code", "label");
+    assert.strictEqual(byCode.rows, 8);
+    assert.strictEqual(byCode.groupCount, 3);
+    assert.deepStrictEqual(byCode.groups.map((g) => [g.value, g.count]), [
+      ["DTI", 4], ["LTV", 3], [null, 1],
+    ]);
+    const [dti, ltv] = byCode.groups;
+    assert.deepStrictEqual(dti.items, [
+      { value: "Debt To Income", count: 2 },
+      { value: "Dette / revenu", count: 1 },
+      { value: null, count: 1 },
+    ]);
+    assert.strictEqual(dti.distinctItems, 3, "NULL counts as one value");
+    // Values are kept as stored: case and spaces make another value.
+    assert.strictEqual(ltv.distinctItems, 2);
+
+    // Inverted: one label, which codes?
+    const byLabel = await service.getCacheCrossCounts(meta.cacheId, "label", "code");
+    assert.deepStrictEqual(byLabel.groups[0], {
+      value: "Debt To Income", count: 2, distinctItems: 1,
+      items: [{ value: "DTI", count: 2 }],
+    });
+
+    // Filters apply.
+    const filtered = await service.getCacheCrossCounts(meta.cacheId, "code", "label", `"code" = 'LTV'`);
+    assert.strictEqual(filtered.rows, 3);
+    assert.strictEqual(filtered.groups.length, 1);
+    await service.dropCache(meta.cacheId);
+  });
+
   it("recovers from a bad filter and drops the view and index", async () => {
     const { meta } = (await service.openParquetDirect(file, "q", 100)).statements[0];
     await assert.rejects(

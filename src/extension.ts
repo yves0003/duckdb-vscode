@@ -3291,12 +3291,31 @@ async function showExtensionsQuickPick(
     },
   );
 
+  // Translated descriptions (COMMON_EXTENSIONS keeps the English ones; the
+  // service has no access to vscode.l10n).
+  const descriptions: Record<string, string> = {
+    httpfs: vscode.l10n.t("HTTP/S3 file system support"),
+    postgres: vscode.l10n.t("PostgreSQL database connector"),
+    mysql: vscode.l10n.t("MySQL database connector"),
+    sqlite: vscode.l10n.t("SQLite database connector"),
+    json: vscode.l10n.t("JSON file support"),
+    parquet: vscode.l10n.t("Parquet file support"),
+    excel: vscode.l10n.t("Excel file support (.xlsx)"),
+    spatial: vscode.l10n.t("Geospatial functions and types"),
+    fts: vscode.l10n.t("Full-text search"),
+    iceberg: vscode.l10n.t("Apache Iceberg support"),
+    delta: vscode.l10n.t("Delta Lake support"),
+    aws: vscode.l10n.t("AWS credentials and services"),
+    azure: vscode.l10n.t("Azure Blob Storage support"),
+    cache_httpfs: vscode.l10n.t("Local caching for HTTP/S3 requests (community)"),
+  };
+
   // Add common extensions (excluding already enabled)
   for (const ext of COMMON_EXTENSIONS) {
     if (!enabledExtensions.includes(ext.name)) {
       items.push({
         label: ext.name,
-        description: ext.description,
+        description: descriptions[ext.name] ?? ext.description,
         action: "add",
         extName: ext.name,
       });

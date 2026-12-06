@@ -436,7 +436,7 @@ export function FileOverview({ metadata, onBackToContainer }: FileOverviewProps)
 
         {!summariesLoaded && (
           <button
-            className="btn"
+            className="btn btn-generate-stats"
             onClick={generateSummaries}
             disabled={summariesLoading}
             title={l10n.t("Compute unique count and null % for every column (scans the whole source)")}

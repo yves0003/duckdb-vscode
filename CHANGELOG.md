@@ -4,6 +4,29 @@ All notable changes to the "duckdb" extension will be documented in this file.
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [0.1.0] - 2026-12-06
+
+### Added
+- **Cross with another column.** In the columns panel, a **Cross with** list above a column's top values picks another column. The top values then group the rows by value and show, for each, how many values of the other column it has, in parentheses (`DTI (3)`); a click lists them with their counts and share within the value. A value with a single partner shows it directly (`LTV — Loan To Value`). A ✕ next to "Distinct values" stops crossing. Numeric columns are left out by default (not crossed, not offered to cross with); the `f4dataprqt.fileViewer.crossNumericColumns` setting turns them on, for codes stored as numbers: they then get distinct values once crossed. Likely partners (`code_x` / `lib_x`, `productCode` / `productLabel`, `CD_X` / `LB_X`) are suggested first, and active filters apply. One query: about 40 ms for a code × label cross on 5 million rows.
+- **Hide columns.** The eye icon of a column in the columns panel hides it from the grid; the column stays listed (dimmed) and the eye shows it again. "Show all" in the panel header brings every column back, and the `cols` counter of the stats bar reads `47 / 50` while columns are hidden. Moving columns keeps the place of hidden ones. Copying cells or the table leaves hidden columns out; exporting to a file keeps every column. The choice resets when the file is reopened.
+- **Thousands separators per column.** In the columns panel, a numeric column's details have a "Thousands separators in the grid" box: untick it for codes or identifiers stored as numbers (`75001` instead of `75 001`), without switching the whole grid to `raw`.
+- **Thousands separators in the grid.** Numbers from 10,000 on are shown with thousands separators in VS Code's display language (`1 234 567,89` in French), so large values are easier to read; years and other 4-digit numbers stay as they are. The new `f4dataprqt.fileViewer.numberFormat` setting (`grouped` by default, or `raw`) turns it off. Copied cells keep the raw value. Integers too large for JavaScript numbers are now shown as numbers too (right-aligned, with separators).
+
+### Changed
+- **Distinct values in a scrolling box.** A column's values (up to 500, most frequent first) are listed under **Distinct values** (formerly "Top values") in a box showing five at a time, with the top of a sixth when there are more, that scrolls for the others, instead of the first ten plus an expandable "Other" row. Values beyond the 500 are still summed up below the box.
+- **Only the column name selects the column.** Clicking the name in a header selects the whole column, as before, but the empty part of the header no longer does: it is now the area to drag the column from (grab cursor). Hovering the name changes its color instead of underlining it, and a tooltip explains the click.
+- **Roomier column headers.** Headers have 2px more space above and below the name (6px with the default cell padding). Left and right spacing still matches the cells, so names stay aligned with their values.
+- **"Generate stats for all columns" stands out.** The button, in the columns panel and the schema overview, uses VS Code's primary button colors and the interface font (bold) instead of the grid's monospace font.
+
+### Fixed
+- **Text columns that look like numbers had no distinct values.** The stats guessed a column's kind from its first value, so a text column of postal codes (`75001`, `2A004`) was treated as numeric: its stats failed and showed neither a distribution nor values. The column's type now decides (numbers → distribution, dates and timestamps → time series, everything else → distinct values), in the grid, the schema overview and the database tables alike. Text holding dates or 0/1 is shown as text.
+- **Last English texts translated.** The filter's "No matching values" / "No values found" and the descriptions of the DuckDB extensions offered in the extension picker are now translated (French, Portuguese).
+- **Tooltips you could not see.** The close crosses of the columns panel and of the column filter showed a "Close" tooltip above the button, outside the visible area: they no longer have one (the label stays for screen readers). The tooltips of the buttons at the top of the value and SQL windows (copy, close…) now show below the buttons, where they are visible.
+- **Styles that silently did nothing.** Five CSS variables were used but never defined, so their rules were ignored. Now defined: a hover background for the copy buttons, the `cols` counter and similar small buttons, a light tint behind a column's expanded stats and its type icon, small (10px) text for the Unique / Null % values and the stats labels, the Columns panel title size, rounded corners on clickable stats, and the blue color of the Columns panel resize handle while dragging.
+
+### Internal
+- The grid's selection and copy logic and its number formatting moved to plain modules (`src/webview/utils/selection.ts`, `numberFormat.ts`) with unit tests, including copies after columns were moved.
+
 ## [0.0.38] - 2026-12-06
 
 ### Added

@@ -146,6 +146,24 @@ export interface ColumnSummary {
 // COLUMN STATS
 // ============================================================================
 
+/**
+ * Combinations of two columns, grouped by the first (Columns panel, "Cross
+ * with"). Mirrors CrossCounts in src/services/duckdb.ts.
+ */
+export interface CrossCounts {
+  groupColumn: string;
+  itemColumn: string;
+  rows: number;
+  groupCount: number;
+  groups: {
+    value: string | null;
+    count: number;
+    /** Distinct values of itemColumn in the group (NULL counts as one). */
+    distinctItems: number;
+    items: { value: string | null; count: number }[];
+  }[];
+}
+
 export interface ColumnStats {
   column: string;
   type: "numeric" | "string" | "date";

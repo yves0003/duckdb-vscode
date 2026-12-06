@@ -1,7 +1,12 @@
 import React from 'react';
+import type { NumberFormat } from '../gridSettings';
+import { formatGridNumber, formatGridBigInt, isBigIntText } from '../utils/numberFormat';
 
 /** DATE, TIME and TIMESTAMP columns, with or without time zone (not lists of them). */
 const TEMPORAL_TYPE = /^(DATE|TIME|TIMESTAMP)(_(S|MS|NS))?\b[^[]*$/i;
+
+/** VS Code's display language, for thousands and decimal separators. */
+const displayLang = () => document.documentElement.lang || undefined;
 
 /**
  * Renders a cell value with type-appropriate styling
@@ -9,7 +14,7 @@ const TEMPORAL_TYPE = /^(DATE|TIME|TIMESTAMP)(_(S|MS|NS))?\b[^[]*$/i;
  * Dates arrive as text formatted by DuckDB; `type` (the column's DuckDB
  * type) tells them apart from ordinary strings.
  */
-export function CellValue({ value, type }: { value: unknown; type?: string }) {
+export function CellValue({ value, type, numberFormat = 'grouped' }: { value: unknown; type?: string; numberFormat?: NumberFormat }) {
   if (value === null || value === undefined) {
     return <span className="null-value">NULL</span>;
   }
@@ -19,7 +24,12 @@ export function CellValue({ value, type }: { value: unknown; type?: string }) {
   }
   
   if (typeof value === 'number') {
-    return <span className="num-value">{formatNumber(value)}</span>;
+    return <span className="num-value">{formatGridNumber(value, numberFormat, displayLang())}</span>;
+  }
+
+  // Integers too large for a JS number keep all their digits as text.
+  if (typeof value === 'string' && isBigIntText(value, type)) {
+    return <span className="num-value">{formatGridBigInt(value, numberFormat, displayLang())}</span>;
   }
   
   if (type && TEMPORAL_TYPE.test(type.trim())) {
@@ -38,10 +48,4 @@ export function CellValue({ value, type }: { value: unknown; type?: string }) {
       {isTruncated ? strValue.slice(0, 100) + '…' : strValue}
     </span>
   );
-}
-
-/** Format number for display - integers as-is, floats to 6 decimal places */
-function formatNumber(num: number): string {
-  if (Number.isInteger(num)) return String(num);
-  return String(Math.round(num * 1e6) / 1e6);
 }

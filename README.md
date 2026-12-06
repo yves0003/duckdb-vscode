@@ -48,6 +48,9 @@ Performance Note: When you execute a query, the extension copies the result into
 - **Quick Column sorting** — Click headers to sort ASC/DESC
 - **Quick Column filtering** — Filter by values, ranges, or patterns
 - **Move columns** — Drag a column header, or a row of the columns panel, to change the display order. Only the view changes: nothing is re-queried, and exports keep the file's order. "order: modified" in the stats bar (or "Reset order" in the columns panel) restores the original order.
+- **Hide columns** — In the columns panel, the eye icon of a column hides it from the grid (it stays listed, dimmed); "Show all" brings every column back, and the `cols` counter shows `47 / 50` while some are hidden. Copies leave hidden columns out; exports keep every column. For a lasting choice of columns and order, save a query with the columns you want (`SELECT b, a, d FROM …`).
+- **Cross with another column** — In the columns panel, open a column and pick a column in **Cross with**, above its distinct values (columns that look like its partner, such as `code_produit` / `lib_produit`, are suggested first). The distinct values then count the rows per value of the first column, and a value with several values of the other column shows how many in parentheses, e.g. `DTI (3)`: click it to see them with their counts and share. A value with a single partner shows it directly: `LTV — Loan To Value`. The ✕ next to "Distinct values" stops crossing. Numeric columns are left out by default (neither crossed nor offered to cross with); turn on `f4dataprqt.fileViewer.crossNumericColumns` for codes stored as numbers. Filters apply. The 500 largest values are listed, with up to 100 values of the other column each.
+- **Numbers without separators, per column** — For codes or identifiers stored as numbers, open the column in the columns panel and untick "Thousands separators in the grid" (shown while `numberFormat` is `grouped`).
 - **Cell selection** — Click, Shift+click for ranges, copy to clipboard
 - **Cell expansion & editing** — Double-click to view full values (JSON syntax highlighted), or, with `f4dataprqt.fileViewer.enableEditing` turned on, edit and save back to the source file (parquet, csv, json, etc.)
 - **Editable SQL** — "View SQL" modals are now editors: tweak and press ⌘↵ to re-run
@@ -211,6 +214,21 @@ Space in pixels around the value in each grid cell: above and below (default: `2
 #### `f4dataprqt.fileViewer.statsDecimals`
 
 Maximum number of digits after the decimal point in column stats: min, max, percentiles, mean, standard deviation and sum (default: `2`, range: 0–10). Open panels update immediately.
+
+#### `f4dataprqt.fileViewer.crossNumericColumns`
+
+Offer **Cross with** for numeric columns in the columns panel, and list numeric columns among the columns to cross with (default: `false`). Crossing with amounts or measures gives one value per number, hence off by default; turn it on for codes stored as numbers. Open panels update immediately.
+
+#### `f4dataprqt.fileViewer.numberFormat`
+
+How numbers are shown in the data grid:
+
+| Value | Display |
+|-------|---------|
+| `grouped` (default) | Thousands separators from 10,000 on, with the separators of VS Code's display language: `1,234,567.89` in English, `1 234 567,89` in French. 4-digit numbers such as years stay as they are (`2024`). |
+| `raw` | Numbers as stored: `1234567.89`. |
+
+Up to 6 decimals are shown either way. Copied cells always keep the raw value, so they paste correctly into a spreadsheet or a query; filters and exports are not affected. Open grids update immediately.
 
 #### `f4dataprqt.fileViewer.openMode`
 

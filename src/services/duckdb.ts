@@ -103,6 +103,33 @@ export interface MultiQueryResultWithPages {
   totalExecutionTime: number;
 }
 
+/** Groups listed by getCacheCrossCounts; the rest is summed up. */
+export const CROSS_GROUP_LIMIT = 500;
+/** Combinations listed per group; the rest is summed up. */
+export const CROSS_ITEM_LIMIT = 100;
+
+/**
+ * Combinations of two columns (getCacheCrossCounts): rows grouped by
+ * `groupColumn`, each group split by the values of `itemColumn`.
+ * Values are text (NULL stays null).
+ */
+export interface CrossCounts {
+  groupColumn: string;
+  itemColumn: string;
+  /** Rows counted (after filters). */
+  rows: number;
+  /** Distinct values of groupColumn. */
+  groupCount: number;
+  groups: {
+    value: string | null;
+    count: number;
+    /** Distinct values of itemColumn in the group (NULL counts as one). */
+    distinctItems: number;
+    /** The most frequent combinations first, at most CROSS_ITEM_LIMIT. */
+    items: { value: string | null; count: number }[];
+  }[];
+}
+
 /**
  * Column statistics returned by getCacheColumnStats
  */
@@ -362,6 +389,26 @@ function isNumericTypeName(typeName: unknown): boolean {
   return /^(TINYINT|SMALLINT|INTEGER|BIGINT|HUGEINT|UTINYINT|USMALLINT|UINTEGER|UBIGINT|UHUGEINT|FLOAT|REAL|DOUBLE|DECIMAL)\b/i.test(
     String(typeName ?? "")
   );
+}
+
+/**
+ * Kind of stats for a column, from its DuckDB type: numbers get a
+ * distribution, dates a time series, everything else (text, booleans…)
+ * its distinct values. `guessed` (from the first value) is used only when
+ * the type is unknown.
+ */
+function statsKindOf(declaredType: unknown, guessed: string): string {
+  const type = String(declaredType ?? "").trim();
+  if (!type) {
+    return guessed;
+  }
+  if (isNumericTypeName(type)) {
+    return "numeric";
+  }
+  if (/^(DATE|TIMESTAMP)(_(S|MS|NS))?\b/i.test(type) && !type.endsWith("]")) {
+    return "date";
+  }
+  return /^BOOLEAN$/i.test(type) ? "boolean" : "string";
 }
 
 /** Most frequent values returned per column by the column stats. */
@@ -1209,6 +1256,81 @@ export class DuckDBService {
    * Get column cardinality (approximate distinct count).
    * Used to determine which filter UI to show.
    */
+  /**
+   * Counts of each combination of two columns, grouped by the first one:
+   * the CROSS_GROUP_LIMIT largest groups, each with its CROSS_ITEM_LIMIT
+   * most frequent values of the second column. One pass over the rows.
+   */
+  async getCacheCrossCounts(
+    cacheId: string,
+    groupColumn: string,
+    itemColumn: string,
+    whereClause?: string
+  ): Promise<CrossCounts> {
+    await this.initialize();
+    if (!this.connection) {
+      throw new Error("DuckDB connection not available");
+    }
+    const g = `"${groupColumn.replace(/"/g, '""')}"`;
+    const i = `"${itemColumn.replace(/"/g, '""')}"`;
+    const whereFilter = whereClause ? `WHERE ${whereClause}` : "";
+    const sql = `
+      WITH combos AS (
+        SELECT ${g}::VARCHAR AS g, ${i}::VARCHAR AS i, COUNT(*) AS n
+        FROM "${cacheId}"
+        ${whereFilter}
+        GROUP BY ALL
+      ),
+      grp AS (
+        SELECT g, SUM(n) AS total, COUNT(*) AS distinct_items
+        FROM combos
+        GROUP BY g
+      ),
+      top_groups AS (
+        SELECT * FROM grp ORDER BY total DESC, g NULLS LAST LIMIT ${CROSS_GROUP_LIMIT}
+      ),
+      ranked AS (
+        SELECT c.g, c.i, c.n,
+          row_number() OVER (PARTITION BY c.g ORDER BY c.n DESC, c.i NULLS LAST) AS rn
+        FROM combos c
+        JOIN top_groups t ON c.g IS NOT DISTINCT FROM t.g
+      )
+      SELECT t.g, t.total::DOUBLE AS total, t.distinct_items,
+        r.i, r.n::DOUBLE AS n,
+        (SELECT COUNT(*) FROM grp) AS group_count,
+        (SELECT SUM(total) FROM grp)::DOUBLE AS row_count
+      FROM top_groups t
+      JOIN ranked r ON r.g IS NOT DISTINCT FROM t.g AND r.rn <= ${CROSS_ITEM_LIMIT}
+      ORDER BY t.total DESC, t.g NULLS LAST, r.n DESC, r.i NULLS LAST
+    `;
+    const reader = await this.connection.runAndReadAll(sql);
+    const rows = reader.getRowObjectsJS() as Record<string, unknown>[];
+    const text = (v: unknown) => (v === null || v === undefined ? null : String(v));
+
+    const groups: CrossCounts["groups"] = [];
+    for (const row of rows) {
+      const value = text(row.g);
+      let group = groups[groups.length - 1];
+      if (!group || group.value !== value) {
+        group = {
+          value,
+          count: Number(row.total),
+          distinctItems: Number(row.distinct_items),
+          items: [],
+        };
+        groups.push(group);
+      }
+      group.items.push({ value: text(row.i), count: Number(row.n) });
+    }
+    return {
+      groupColumn,
+      itemColumn,
+      rows: rows.length > 0 ? Number(rows[0].row_count) : 0,
+      groupCount: rows.length > 0 ? Number(rows[0].group_count) : 0,
+      groups,
+    };
+  }
+
   async getColumnCardinality(cacheId: string, column: string): Promise<number> {
     await this.initialize();
 
@@ -1401,13 +1523,13 @@ export class DuckDBService {
       string,
       unknown
     >[];
-    // A numeric column type wins over the guess from the first value, which
-    // would take an integer column starting with 0 or 1 for a boolean.
-    const detectedType = isNumericTypeName(typeCheckRows[0]?.declared_type)
-      ? "numeric"
-      : typeCheckRows.length > 0
-        ? String(typeCheckRows[0].col_type)
-        : "string";
+    // The column type decides; the first value is only a fallback. Guessing
+    // from it took a text column of postal codes ("75001") for numbers and an
+    // integer column starting with 0 or 1 for booleans.
+    const detectedType = statsKindOf(
+      typeCheckRows[0]?.declared_type,
+      typeCheckRows.length > 0 ? String(typeCheckRows[0].col_type) : "string"
+    );
 
     const isBoolean = detectedType === "boolean";
     const isDate = detectedType === "date";
@@ -2022,13 +2144,13 @@ export class DuckDBService {
       string,
       unknown
     >[];
-    // A numeric column type wins over the guess from the first value, which
-    // would take an integer column starting with 0 or 1 for a boolean.
-    const detectedType = isNumericTypeName(typeCheckRows[0]?.declared_type)
-      ? "numeric"
-      : typeCheckRows.length > 0
-        ? String(typeCheckRows[0].col_type)
-        : "string";
+    // The column type decides; the first value is only a fallback. Guessing
+    // from it took a text column of postal codes ("75001") for numbers and an
+    // integer column starting with 0 or 1 for booleans.
+    const detectedType = statsKindOf(
+      typeCheckRows[0]?.declared_type,
+      typeCheckRows.length > 0 ? String(typeCheckRows[0].col_type) : "string"
+    );
 
     const isBoolean = detectedType === "boolean";
     const isDate = detectedType === "date";
@@ -2184,13 +2306,13 @@ export class DuckDBService {
       string,
       unknown
     >[];
-    // A numeric column type wins over the guess from the first value, which
-    // would take an integer column starting with 0 or 1 for a boolean.
-    const detectedType = isNumericTypeName(typeCheckRows[0]?.declared_type)
-      ? "numeric"
-      : typeCheckRows.length > 0
-        ? String(typeCheckRows[0].col_type)
-        : "string";
+    // The column type decides; the first value is only a fallback. Guessing
+    // from it took a text column of postal codes ("75001") for numbers and an
+    // integer column starting with 0 or 1 for booleans.
+    const detectedType = statsKindOf(
+      typeCheckRows[0]?.declared_type,
+      typeCheckRows.length > 0 ? String(typeCheckRows[0].col_type) : "string"
+    );
 
     const isBoolean = detectedType === "boolean";
     const isDate = detectedType === "date";
@@ -2359,13 +2481,13 @@ export class DuckDBService {
       string,
       unknown
     >[];
-    // A numeric column type wins over the guess from the first value, which
-    // would take an integer column starting with 0 or 1 for a boolean.
-    const detectedType = isNumericTypeName(typeCheckRows[0]?.declared_type)
-      ? "numeric"
-      : typeCheckRows.length > 0
-        ? String(typeCheckRows[0].col_type)
-        : "string";
+    // The column type decides; the first value is only a fallback. Guessing
+    // from it took a text column of postal codes ("75001") for numbers and an
+    // integer column starting with 0 or 1 for booleans.
+    const detectedType = statsKindOf(
+      typeCheckRows[0]?.declared_type,
+      typeCheckRows.length > 0 ? String(typeCheckRows[0].col_type) : "string"
+    );
 
     const isBoolean = detectedType === "boolean";
     const isDate = detectedType === "date";

@@ -2,7 +2,7 @@
   "name": "f4dataparq",
   "displayName": "f4data parquet",
   "description": "%extension.description%",
-  "version": "0.0.38",
+  "version": "0.1.0",
   "publisher": "yves0003",
   "icon": "resources/icon.png",
   "repository": {
@@ -939,6 +939,24 @@
           "minimum": 0,
           "maximum": 10,
           "markdownDescription": "%config.fileViewer.statsDecimals.markdownDescription%"
+        },
+        "f4dataprqt.fileViewer.numberFormat": {
+          "type": "string",
+          "enum": [
+            "grouped",
+            "raw"
+          ],
+          "default": "grouped",
+          "enumDescriptions": [
+            "%config.fileViewer.numberFormat.grouped%",
+            "%config.fileViewer.numberFormat.raw%"
+          ],
+          "markdownDescription": "%config.fileViewer.numberFormat.markdownDescription%"
+        },
+        "f4dataprqt.fileViewer.crossNumericColumns": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "%config.fileViewer.crossNumericColumns.markdownDescription%"
         },
         "f4dataprqt.fileViewer.enableEditing": {
           "type": "boolean",

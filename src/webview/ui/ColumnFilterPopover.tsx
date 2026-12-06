@@ -231,7 +231,7 @@ export function ColumnFilterPopover({
         ) : (
           <span className="column-filter-title">{l10n.t("Filter: {0}", column)}</span>
         )}
-        <IconButton icon={<X size={14} />} tooltip={l10n.t("Close")} onClick={onClose} />
+        <IconButton icon={<X size={14} />} label={l10n.t("Close")} onClick={onClose} />
       </div>
       
       <div className="column-filter-body">
@@ -267,7 +267,7 @@ export function ColumnFilterPopover({
               {isLoading ? (
                 <div className="column-filter-loading">{l10n.t("Loading...")}</div>
               ) : filteredDistinctValues.length === 0 ? (
-                <div className="column-filter-empty">{searchTerm ? 'No matching values' : 'No values found'}</div>
+                <div className="column-filter-empty">{searchTerm ? l10n.t("No matching values") : l10n.t("No values found")}</div>
               ) : (
                 filteredDistinctValues.map((item) => (
                   <label key={item.value} className="column-filter-value-item">

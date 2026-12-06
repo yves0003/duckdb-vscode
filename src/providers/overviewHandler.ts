@@ -8,6 +8,7 @@
  */
 import * as vscode from "vscode";
 import { trackResultsPanel, webviewBodyAttributes } from "../services/resultsPanels";
+import { handleCrossCountsRequest } from "../services/crossCountsMessage";
 import {
   getDuckDBService,
   collectCacheIds,
@@ -504,6 +505,10 @@ export function setupOverviewWebview(
         }
         break;
 
+      case "requestCrossCounts":
+        await handleCrossCountsRequest(panel.webview, message, db);
+        break;
+
       case "requestColumnStats":
         try {
           const cacheStats = await db.getCacheColumnStats(
@@ -931,6 +936,10 @@ export function setupMultiTableOverviewWebview(
             error: String(error),
           });
         }
+        break;
+
+      case "requestCrossCounts":
+        await handleCrossCountsRequest(panel.webview, message, db);
         break;
 
       case "requestColumnStats":
