@@ -57,7 +57,12 @@ export function SqlModal({
     actions.push({
       icon: <ExternalLink size={14} />,
       label: l10n.t('Open in Editor'),
-      onClick: () => onOpenInEditor(displayedSql),
+      // The SQL opens in another tab: close the preview, so it is not still
+      // open over the data when the user comes back.
+      onClick: () => {
+        onOpenInEditor(displayedSql);
+        onClose();
+      },
     });
   }
 

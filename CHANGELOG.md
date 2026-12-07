@@ -6,6 +6,20 @@ This extension is a fork of [ChuckJonas/duckdb-vscode](https://github.com/ChuckJ
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [0.1.2] - 2026-12-07
+
+### Added
+- **Go to column.** Press Ctrl+F (⌘F on macOS) in a grid, or click **go to column** at the right end of the stats bar, to search the columns by name (fuzzy, like the columns panel). Enter scrolls the grid so the column is centered, and once it is in view its header and cells light up for a moment, even for a column far away. A hidden column is listed dimmed; choosing it shows it again. Nothing is queried: the grid only scrolls. With several results on the page, the shortcut opens the search of the grid that has the focus.
+
+- **Hide or show all columns at once.** The eye in the heading of the columns panel is now a button. It hides every column from the grid except the first one listed, since the grid always keeps one, and clicking it again shows them all. While you search the panel, it applies only to the listed columns, so you can type `montant` and hide or show every matching column in one click.
+
+### Changed
+- **The stats bar wraps in narrow panels.** Rows, columns, sort and the other stats go onto a second line instead of being cut off when the panel is narrow.
+- **Columns panel headings show they can be sorted.** "Name", "Distinct" and "Null %" now carry the same sort icon as the grid's headers: a pale ⇅ until the list is sorted by that heading, then ↑ or ↓. Thin separators split the headings, and the distinct count column is a little wider so its French heading ("Distinctes") fits with the icon. Headings still line up with the values below, and no longer shift when the list is sorted or searched: the room of the drag grip is kept even when columns cannot be moved.
+
+### Fixed
+- **The SQL preview stayed open after "Open in Editor".** The query opened in an editor tab, but the preview window stayed open over the data and had to be closed by hand when coming back. It now closes when the query is opened in the editor, in the results grid and in the schema overview.
+
 ## [0.1.1] - 2026-12-06
 
 ### Added

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useCallback, useEffect, useLayoutEffect } from 'react';
+import React, { useState, useMemo, useRef, useCallback, useEffect, useLayoutEffect, useId } from 'react';
 import type { ColumnStats, StatementCacheMeta, PageData } from './types';
 import { useCrossCounts } from './useCrossCounts';
 import { ColumnsPanel } from './ColumnsPanel';
@@ -16,7 +16,9 @@ import {
 } from './ui/FilterBar';
 import { ColumnFilterPopover } from './ui/ColumnFilterPopover';
 import { formatTableAsText } from './utils/format';
-import { Copy, Download, ExternalLink, ChevronDown, Filter, BarChart2, ArrowUp, ArrowDown, ChevronsUpDown, RefreshCw, Save, RotateCcw } from 'lucide-react';
+import { Copy, Download, ExternalLink, ChevronDown, Filter, BarChart2, ArrowUp, ArrowDown, ChevronsUpDown, RefreshCw, Save, RotateCcw, LocateFixed } from 'lucide-react';
+import { GoToColumn } from './ui/GoToColumn';
+import { columnScrollLeft } from './utils/goToColumn';
 import { CopyButton } from './ui/CopyButton';
 import { IconButton } from './ui/IconButton';
 import { PopoverMenu } from './ui/PopoverMenu';
@@ -25,7 +27,7 @@ import { Toast } from './ui/Toast';
 import './styles.css';
 import { l10n } from './l10n';
 import { useGridSettings } from './gridSettings';
-import { applyColumnOrder, moveInOrder, COLUMN_DRAG_TYPE, type DropSide } from './utils/columnOrder';
+import { applyColumnOrder, moveInOrder, setColumnsHidden, COLUMN_DRAG_TYPE, type DropSide } from './utils/columnOrder';
 import {
   type Selection,
   selectionBounds,
@@ -283,6 +285,12 @@ export function ResultsTable({
   }, []);
   const showAllColumns = useCallback(() => {
     setHiddenColumns(new Set());
+    setSelection(null);
+  }, []);
+  // Hide or show several columns at once (eye of the Columns panel's
+  // heading); one column always stays in the grid.
+  const setManyColumnsHidden = useCallback((targets: string[], hide: boolean) => {
+    setHiddenColumns((prev) => setColumnsHidden(prev, targets, hide, orderedColumnsRef.current));
     setSelection(null);
   }, []);
 
@@ -797,6 +805,85 @@ export function ResultsTable({
     [handleColumnResize]
   );
 
+  // ---- Go to column (Ctrl/Cmd+F, or the button of the stats bar) ----
+  // Scrolls the grid to a column and flashes it; a hidden column is shown
+  // first, then scrolled to once it is in the grid.
+  const [showGoToColumn, setShowGoToColumn] = useState(false);
+  const gridId = useId();
+  const [flashColumn, setFlashColumn] = useState<{ index: number; key: number } | null>(null);
+  const pendingGoToRef = useRef<string | null>(null);
+
+  const scrollToColumn = useCallback((column: string) => {
+    const wrapper = tableWrapperRef.current;
+    const headerRow = headerRowRef.current;
+    const index = columnsRef.current.indexOf(column);
+    const header = headerRow?.children[index + 1] as HTMLElement | undefined;
+    if (!wrapper || !headerRow || index < 0 || !header) return;
+    const wrapperRect = wrapper.getBoundingClientRect();
+    const headerRect = header.getBoundingClientRect();
+    const rowNumbers = headerRow.children[0]?.getBoundingClientRect().width ?? 0;
+    // The columns panel lies over the right of the grid when open.
+    const covered = showColumnsPanel ? Math.min(columnsPanelWidth, wrapper.clientWidth / 2) : 0;
+    const left = columnScrollLeft({
+      columnLeft: headerRect.left - wrapperRect.left + wrapper.scrollLeft,
+      columnWidth: headerRect.width,
+      stickyWidth: rowNumbers,
+      viewportWidth: wrapper.clientWidth - covered,
+      maxScroll: wrapper.scrollWidth - wrapper.clientWidth,
+    });
+    const flash = () => setFlashColumn((prev) => ({ index, key: (prev?.key ?? 0) + 1 }));
+    wrapper.focus({ preventScroll: true });
+    if (Math.abs(left - wrapper.scrollLeft) < 2) {
+      flash();
+      return;
+    }
+    // Flash once the scroll is over: a far column (a hundred columns away)
+    // takes a while to come into view, and would arrive already faded.
+    // scrollend is not sent when the scroll is cut short, hence the timer.
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      wrapper.removeEventListener('scrollend', finish);
+      window.clearTimeout(timer);
+      flash();
+    };
+    const timer = window.setTimeout(finish, 1500);
+    wrapper.addEventListener('scrollend', finish);
+    wrapper.scrollTo({ left, behavior: 'smooth' });
+  }, [showColumnsPanel, columnsPanelWidth]);
+
+  const goToColumn = useCallback((column: string) => {
+    setShowGoToColumn(false);
+    if (hiddenColumns.has(column)) {
+      pendingGoToRef.current = column;
+      toggleColumnVisibility(column);
+    } else {
+      scrollToColumn(column);
+    }
+  }, [hiddenColumns, toggleColumnVisibility, scrollToColumn]);
+
+  // A hidden column chosen: scroll once it is back in the grid.
+  useEffect(() => {
+    const pending = pendingGoToRef.current;
+    if (pending && columns.includes(pending)) {
+      pendingGoToRef.current = null;
+      scrollToColumn(pending);
+    }
+  }, [columns, scrollToColumn]);
+
+  // The flash lasts a moment; dropping it keeps later rows from flashing.
+  useEffect(() => {
+    if (!flashColumn) return;
+    const timer = window.setTimeout(() => setFlashColumn(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [flashColumn]);
+
+  const closeGoToColumn = useCallback(() => {
+    setShowGoToColumn(false);
+    tableWrapperRef.current?.focus({ preventScroll: true });
+  }, []);
+
   const copyToClipboard = useCallback(async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -990,11 +1077,20 @@ export function ResultsTable({
         e.preventDefault();
         selectAll();
       }
+      // Go to column. With several results on the page, only the grid
+      // that has the focus opens it.
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
+        const focusedHere = tableWrapperRef.current?.contains(document.activeElement);
+        if (focusedHere || !(totalStatements && totalStatements > 1)) {
+          e.preventDefault();
+          setShowGoToColumn(true);
+        }
+      }
       if (e.key === 'Escape') setSelection(null);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [getSelectionText, getSelectionLabel, copyToClipboard, selectAll]);
+  }, [getSelectionText, getSelectionLabel, copyToClipboard, selectAll, totalStatements]);
 
   // VS Code's right-click "Copy" (and Edit > Copy) fires a DOM copy event.
   // Cells are not text-selectable, so without this nothing gets copied.
@@ -1141,6 +1237,22 @@ export function ResultsTable({
     <div className={`results-container ${isCollapsible ? 'collapsible' : ''} ${!hasResults ? 'no-results' : ''}`}>
       <Toast message={toast.message} />
 
+      {showGoToColumn && hasResults && filteredRowCount > 0 && (
+        <GoToColumn
+          columns={orderedColumns}
+          typeOf={(c) => typeOfColumn.get(c) ?? 'VARCHAR'}
+          hiddenColumns={hiddenColumns}
+          onChoose={goToColumn}
+          onClose={closeGoToColumn}
+        />
+      )}
+      {flashColumn && (
+        // Flashes the chosen column's header and cells (+2: CSS counts from
+        // 1, and the row numbers come first). Two animation names, so going
+        // to another column restarts it.
+        <style>{`.results-grid[data-grid-id="${gridId}"] tr > :nth-child(${flashColumn.index + 2}) { animation: goto-column-flash-${flashColumn.key % 2} 1.8s ease-out; }`}</style>
+      )}
+
       {expandedCell && (
         <CellExpansionModal
           value={expandedCell.value}
@@ -1179,6 +1291,7 @@ export function ResultsTable({
           hiddenColumns={hiddenColumns}
           onToggleColumnVisibility={toggleColumnVisibility}
           onShowAllColumns={showAllColumns}
+          onSetColumnsHidden={setManyColumnsHidden}
           numberFormat={numberFormat}
           rawNumberColumns={rawNumberColumns}
           onToggleRawNumbers={toggleRawNumbers}
@@ -1273,6 +1386,18 @@ export function ResultsTable({
               <span className="stat-value">{selectionInfo}</span>
             </div>
           )}
+          {/* Last, pushed to the right end of the bar. */}
+          {filteredRowCount > 0 && (
+            <button
+              className="stat stat-clickable goto-column-toggle"
+              onClick={() => setShowGoToColumn(true)}
+              title={l10n.t("Go to column ({0})", navigator.platform.toLowerCase().includes('mac') ? '⌘F' : 'Ctrl+F')}
+              aria-label={l10n.t("Go to column")}
+            >
+              <LocateFixed size={12} />
+              <span className="stat-label">{l10n.t("go to column")}</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -1362,7 +1487,7 @@ export function ResultsTable({
             />
           )}
 
-          <table className={gridFontSize ? 'results-grid custom-font' : 'results-grid'} style={gridStyle}>
+          <table className={gridFontSize ? 'results-grid custom-font' : 'results-grid'} style={gridStyle} data-grid-id={gridId}>
             <thead>
               <tr ref={headerRowRef}>
                 <RowNumberHeader width={rowNumberWidth} onResize={handleRowNumberResize} />

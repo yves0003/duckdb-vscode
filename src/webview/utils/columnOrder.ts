@@ -46,3 +46,28 @@ export function moveInOrder(
   next.splice(side === 'before' ? at : at + 1, 0, column);
   return next.every((c, i) => c === columns[i]) ? null : next;
 }
+
+/**
+ * Hidden columns after hiding or showing `targets` at once (the eye of the
+ * Columns panel's heading). The grid keeps at least one column: when
+ * hiding would leave none of `all` shown, the first target stays shown.
+ */
+export function setColumnsHidden(
+  hidden: ReadonlySet<string>,
+  targets: string[],
+  hide: boolean,
+  all: string[]
+): ReadonlySet<string> {
+  const next = new Set(hidden);
+  for (const column of targets) {
+    if (hide) {
+      next.add(column);
+    } else {
+      next.delete(column);
+    }
+  }
+  if (hide && targets.length > 0 && all.every((c) => next.has(c))) {
+    next.delete(targets[0]);
+  }
+  return next;
+}

@@ -10,11 +10,12 @@ import { CopyButton } from './ui/CopyButton';
 import { formatCount, formatPercent, displayLang } from './utils/format';
 import { 
   X, ChevronRight, ChevronDown, Search, BarChart2, GripVertical, Eye, EyeOff,
+  ArrowUp, ArrowDown, ChevronsUpDown,
 } from 'lucide-react';
 import { getTypeIcon } from './utils/typeIcons';
 import './styles.css';
 import { l10n } from './l10n';
-import { COLUMN_DRAG_TYPE, type DropSide } from './utils/columnOrder';
+import { COLUMN_DRAG_TYPE, setColumnsHidden, type DropSide } from './utils/columnOrder';
 import type { NumberFormat } from './gridSettings';
 import { useCrossableColumns, crossPropsFor, type CrossCountsState } from './useCrossCounts';
 import type { CrossProps } from './ui/CrossCounts';
@@ -47,6 +48,8 @@ interface ColumnsPanelProps {
   hiddenColumns: ReadonlySet<string>;
   onToggleColumnVisibility: (column: string) => void;
   onShowAllColumns: () => void;
+  /** Hides or shows these columns at once (one always stays shown). */
+  onSetColumnsHidden: (columns: string[], hide: boolean) => void;
   /** The fileViewer.numberFormat setting. */
   numberFormat: NumberFormat;
   /** Numeric columns shown without thousands separators. */
@@ -77,6 +80,7 @@ export function ColumnsPanel({
   hiddenColumns,
   onToggleColumnVisibility,
   onShowAllColumns,
+  onSetColumnsHidden,
   numberFormat,
   rawNumberColumns,
   onToggleRawNumbers,
@@ -321,10 +325,31 @@ export function ColumnsPanel({
   };
 
   // Get sort indicator for a column
+  // Sort icon of a title, as in the grid's headers: ⇅ (pale) until the
+  // list is sorted by it, then ↑ or ↓.
+  // Eye of the heading: hides the listed columns (all of them, or those
+  // matching the search) while one is shown, and shows them again after.
+  const listedColumns = useMemo(() => filteredAndSortedSummaries.map((s) => s.name), [filteredAndSortedSummaries]);
+  // Hiding changes nothing when the only shown columns are the one kept
+  // for the grid: the eye then shows them all again.
+  const anyListedShown = useMemo(() => {
+    if (!listedColumns.some((c) => !hiddenColumns.has(c))) return false;
+    const afterHide = setColumnsHidden(hiddenColumns, listedColumns, true, columns);
+    return afterHide.size !== hiddenColumns.size;
+  }, [listedColumns, hiddenColumns, columns]);
+  const isSearching = filterText.trim() !== '';
+  const visibilityToggleTitle = anyListedShown
+    ? isSearching
+      ? l10n.t("Hide the {0} listed columns from the grid", listedColumns.length)
+      : l10n.t("Hide all columns from the grid (the first one stays)")
+    : isSearching
+      ? l10n.t("Show the {0} listed columns in the grid", listedColumns.length)
+      : l10n.t("Show all columns in the grid");
+
   const getSortIndicator = (column: 'name' | 'unique' | 'null') => {
-    if (sortOption === `${column}-desc`) return ' ↓';
-    if (sortOption === `${column}-asc`) return ' ↑';
-    return '';
+    if (sortOption === `${column}-desc`) return <ArrowDown size={11} className="sort-icon" />;
+    if (sortOption === `${column}-asc`) return <ArrowUp size={11} className="sort-icon" />;
+    return <ChevronsUpDown size={11} className="sort-icon idle" />;
   };
 
   return (
@@ -425,16 +450,24 @@ export function ColumnsPanel({
           onClick={() => handleHeaderSort('unique')}
           title={l10n.t("Sort by distinct count")}
         >
-          {l10n.t("Unique")}{getSortIndicator('unique')}
+          {getSortIndicator('unique')}{l10n.t("Unique")}
         </span>
         <span 
           className={`columns-list-header-null sortable ${sortOption.startsWith('null') ? 'sorted' : ''}`}
           onClick={() => handleHeaderSort('null')}
           title={l10n.t("Sort by null percentage")}
         >
-          {l10n.t("Null %")}{getSortIndicator('null')}
+          {getSortIndicator('null')}{l10n.t("Null %")}
         </span>
-        <span className="columns-list-header-visibility" title={l10n.t("Shown in the grid")}><Eye size={12} /></span>
+        <button
+          className={`columns-list-header-visibility ${anyListedShown ? '' : 'off'}`}
+          onClick={() => onSetColumnsHidden(listedColumns, anyListedShown)}
+          disabled={listedColumns.length === 0}
+          title={visibilityToggleTitle}
+          aria-label={visibilityToggleTitle}
+        >
+          {anyListedShown ? <Eye size={12} /> : <EyeOff size={12} />}
+        </button>
         <span className="columns-list-header-expand"></span>
       </div>
       

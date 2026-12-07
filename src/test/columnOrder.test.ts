@@ -6,7 +6,7 @@
  */
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { applyColumnOrder, moveInOrder } from "../webview/utils/columnOrder";
+import { applyColumnOrder, moveInOrder, setColumnsHidden } from "../webview/utils/columnOrder";
 
 describe("moveInOrder", () => {
   const cols = ["a", "b", "c", "d"];
@@ -37,5 +37,25 @@ describe("applyColumnOrder", () => {
       applyColumnOrder(["a", "b", "c", "e"], ["c", "d", "a", "b"]),
       ["c", "a", "b", "e"]
     );
+  });
+});
+
+describe("setColumnsHidden", () => {
+  const all = ["a", "b", "c", "d"];
+  const sorted = (s: ReadonlySet<string>) => [...s].sort();
+
+  it("hides every column but the first listed, so the grid is never empty", () => {
+    assert.deepStrictEqual(sorted(setColumnsHidden(new Set(), all, true, all)), ["b", "c", "d"]);
+    // Listed in another order (sorted panel): the first of the list stays.
+    assert.deepStrictEqual(sorted(setColumnsHidden(new Set(), ["c", "a", "b", "d"], true, all)), ["a", "b", "d"]);
+  });
+
+  it("hides only the listed columns when others stay shown", () => {
+    assert.deepStrictEqual(sorted(setColumnsHidden(new Set(["a"]), ["b", "c"], true, all)), ["a", "b", "c"]);
+  });
+
+  it("shows the listed columns and keeps the others as they were", () => {
+    assert.deepStrictEqual(sorted(setColumnsHidden(new Set(["a", "b", "c"]), ["b", "c"], false, all)), ["a"]);
+    assert.deepStrictEqual(sorted(setColumnsHidden(new Set(["b", "c", "d"]), all, false, all)), []);
   });
 });
